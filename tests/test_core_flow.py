@@ -178,6 +178,28 @@ def test_download_requires_login(client):
 
 
 # ===== 数据库层免费化 =====
+def test_verify_password_legacy_sha256():
+    """旧SHA256哈希用户登录不因缺import而NameError"""
+    import hashlib
+    from core.database import _verify_password
+    sha = hashlib.sha256("test123".encode()).hexdigest()
+    assert _verify_password("test123", sha) is True
+    assert _verify_password("wrong", sha) is False
+    # NEED_RESET 前缀（迁移中间态）也不抛异常
+    assert _verify_password("test123", "NEED_RESET:" + sha) is True
+
+
+def test_index_html_scripts_exist():
+    """index.html 引用的静态脚本必须真实存在（本地运行不404）"""
+    import re
+    html = open("web/templates/index.html", encoding="utf-8").read()
+    srcs = re.findall(r'src="(/static/[^"]+)"', html)
+    assert srcs, "index.html 未引用任何静态脚本"
+    for src in srcs:
+        path = src.lstrip("/")
+        assert os.path.exists(path), f"引用的静态文件不存在: {src}"
+
+
 def test_admin_users_no_vip_table(client, admin_token):
     r = client.get("/api/admin/users", headers={"X-Admin-Token": admin_token})
     assert r.status_code == 200

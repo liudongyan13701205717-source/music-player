@@ -25,7 +25,7 @@ for f in ('__init__.py', 'common.py', 'main.py', 'auth.py', 'search.py', 'player
     sftp.put(f'{base}\\routes\\{f}', f'/opt/music-player/routes/{f}')
 sftp.put(f'{base}\\web\\templates\\index.html', '/opt/music-player/web/templates/index.html')
 sftp.put(f'{base}\\web\\templates\\admin.html', '/opt/music-player/web/templates/admin.html')
-sftp.put(f'{base}\\static\\js\\app_server_latest.js', '/opt/music-player/static/js/app.v8.js')
+sftp.put(f'{base}\\static\\js\\app.v8.js', '/opt/music-player/static/js/app.v8.js')
 sftp.put(f'{base}\\README.md', '/opt/music-player/README.md')
 print('  OK 14 files')
 
