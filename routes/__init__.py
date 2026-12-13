@@ -1,0 +1,62 @@
+"""Flask应用工厂：组装蓝图 + 全局安全钩子 + 启动任务
+
+gunicorn 入口：app:app（见项目根目录 app.py）
+"""
+import os
+import sys
+import shutil
+import secrets
+import datetime as _dt
+
+project_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, project_dir)
+
+from flask import Flask
+
+from core.database import init_db
+from routes import common  # noqa: F401 确保共享状态初始化
+
+
+def create_app():
+    app = Flask(__name__, template_folder=os.path.join(project_dir, 'web', 'templates'))
+
+    # === 安全: 隐藏服务器指纹 ===
+    app.config['SECRET_KEY'] = secrets.token_hex(32)
+
+    # 初始化数据库
+    init_db()
+
+    # 全局安全钩子
+    common.register_security_hooks(app)
+
+    # 注册蓝图（保持原端点路径不变）
+    from routes.main import bp as bp_main
+    from routes.auth import bp as bp_auth
+    from routes.search import bp as bp_search
+    from routes.player import bp as bp_player
+    from routes.favorites import bp as bp_favorites
+    from routes.admin import bp as bp_admin
+    from routes.downloads import bp as bp_downloads
+    for bp in (bp_main, bp_auth, bp_search, bp_player, bp_favorites, bp_admin, bp_downloads):
+        app.register_blueprint(bp)
+
+    # ── 启动时备份数据库（保留最近5个） ──
+    _backup_dir = os.path.join(os.path.expanduser("~"), "music_player_secure_data")
+    os.makedirs(_backup_dir, exist_ok=True)
+    _db_path = os.path.join(project_dir, "data", "favorites.db")
+    _backup_path = os.path.join(_backup_dir, f"favorites_{_dt.datetime.now().strftime('%Y%m%d_%H%M%S')}.db")
+    try:
+        shutil.copy2(_db_path, _backup_path)
+        _backups = sorted([f for f in os.listdir(_backup_dir) if f.endswith('.db')])
+        while len(_backups) > 5:
+            os.remove(os.path.join(_backup_dir, _backups.pop(0)))
+    except Exception:
+        pass
+
+    # ── 启动后台任务（每worker一次） ──
+    from routes.search import start_prewarm_thread
+    from routes.downloads import start_cleanup_thread
+    start_prewarm_thread()
+    start_cleanup_thread()
+
+    return app

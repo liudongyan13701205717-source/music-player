@@ -1,0 +1,224 @@
+"""
+核心链路测试（Flask test_client，无需真实服务器/网络）
+覆盖：注册→登录→VIP→付款通知→收藏→M3U 导入导出→搜索健康
+运行：pytest tests/test_core_flow.py -v
+"""
+import os
+import io
+import tempfile
+import shutil
+import uuid
+import bcrypt
+
+# === 必须在导入 app 之前设置测试环境变量 ===
+_test_dir = tempfile.mkdtemp(prefix="music_test_")
+os.environ["MUSIC_DB_PATH"] = os.path.join(_test_dir, "test.db")
+os.environ["MUSIC_ADMIN_PASSWORD_HASH"] = bcrypt.hashpw(
+    b"testpass", bcrypt.gensalt(rounds=4)
+).decode("utf-8")
+
+from app import app  # noqa: E402
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture()
+def client():
+    """每个测试用全新client，避免session cookie串扰"""
+    return app.test_client()
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _cleanup_test_dir():
+    yield
+    shutil.rmtree(_test_dir, ignore_errors=True)
+
+
+def _new_user(client):
+    email = f"flow_{uuid.uuid4().hex[:10]}@example.com"
+    r = client.post("/api/auth/register", json={"email": email, "password": "test123"})
+    assert r.status_code == 200
+    data = r.get_json()
+    assert data.get("success") is True
+    return email, data["user_id"], data["token"]
+
+
+@pytest.fixture(scope="session")
+def admin_token():
+    c = app.test_client()
+    r = c.post("/api/admin/auth", json={"password": "testpass"})
+    assert r.status_code == 200, r.get_json()
+    return r.get_json()["token"]
+
+
+def _auth(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+# ===== 认证链路 =====
+def test_register_login_status(client):
+    email, user_id, token = _new_user(client)
+    assert user_id
+    assert token
+    r = client.get("/api/auth/status", headers=_auth(token))
+    data = r.get_json()
+    assert data["logged_in"] is True
+    assert data["email"] == email
+    r = client.post("/api/auth/login", json={"email": email, "password": "test123"})
+    data = r.get_json()
+    assert data["success"] is True
+    assert data["token"]
+
+
+def test_login_wrong_password(client):
+    r = client.post("/api/auth/login", json={"email": "nobody@example.com", "password": "wrong"})
+    assert r.status_code == 401
+    assert r.get_json()["success"] is False
+
+
+def test_vip_endpoint_removed(client):
+    r = client.get("/api/vip/status")
+    assert r.status_code == 404
+
+
+def test_favorites_requires_login(client):
+    r = client.get("/api/favorites")
+    assert r.status_code == 401
+
+
+# ===== 管理端 =====
+def test_admin_requires_token(client):
+    r = client.get("/api/admin/stats")
+    assert r.status_code == 401
+    r = client.get("/api/admin/search-health")
+    assert r.status_code == 401
+
+
+def test_admin_stats_and_search_health(client, admin_token):
+    headers = {"X-Admin-Token": admin_token}
+    r = client.get("/api/admin/stats", headers=headers)
+    assert r.status_code == 200
+    assert "today_plays" in r.get_json()
+    r = client.get("/api/admin/search-health", headers=headers)
+    assert r.status_code == 200
+    data = r.get_json()
+    for key in ("total", "ok", "failed", "failure_rate", "fail_reasons"):
+        assert key in data
+    assert isinstance(data["failure_rate"], (int, float))
+
+
+# ===== 收藏链路 =====
+def test_favorites_add_list_remove(client):
+    _, _, token = _new_user(client)
+    song = {"id": "bilibili_BV1test001", "title": "测试歌曲", "artist": "测试歌手",
+            "platform": "bilibili", "play_url": "https://www.bilibili.com/video/BV1test001"}
+    r = client.post("/api/favorites/add", json={"song": song}, headers=_auth(token))
+    assert r.get_json()["success"] is True
+    r = client.get("/api/favorites", headers=_auth(token))
+    favs = r.get_json()["favorites"]
+    assert any(f["id"] == song["id"] for f in favs)
+    r = client.post("/api/favorites/remove", json={"song_id": song["id"]}, headers=_auth(token))
+    assert r.get_json()["success"] is True
+    r = client.get("/api/favorites", headers=_auth(token))
+    assert all(f["id"] != song["id"] for f in r.get_json()["favorites"])
+
+
+# ===== M3U 导出/导入链路 =====
+def test_m3u_export_import(client):
+    _, _, token = _new_user(client)
+    song = {"id": "bilibili_BV1test002", "title": "导入测试", "artist": "测试",
+            "platform": "bilibili", "play_url": "https://www.bilibili.com/video/BV1test002"}
+    client.post("/api/favorites/add", json={"song": song}, headers=_auth(token))
+    r = client.get("/api/export/m3u", headers=_auth(token))
+    assert r.status_code == 200
+    assert r.data.startswith(b"#EXTM3U")
+    assert b"BV1test002" in r.data
+
+    m3u_content = "#EXTM3U\n#EXTINF:180,导入歌手 - 导入歌曲\nhttps://www.bilibili.com/video/BV1importAAA\n"
+    r = client.post("/api/import/m3u", headers=_auth(token),
+                    data={"file": (io.BytesIO(m3u_content.encode()), "playlist.m3u")},
+                    content_type="multipart/form-data")
+    data = r.get_json()
+    assert data["success"] is True
+    assert data["imported"] == 1
+
+
+# ===== 匿名访问链路 =====
+def test_anonymous_search_allowed(client, monkeypatch):
+    import routes.search as rs
+    fake = [{"id": "bilibili_BV1anon", "title": "t", "artist": "a",
+             "cover_url": "http://x/c.jpg", "platform": "bilibili"}]
+    monkeypatch.setattr(rs, "search_all", lambda q, n: {"results": list(fake)})
+    monkeypatch.setattr(rs, "_filter_playable_songs",
+                        lambda songs, target_limit=20, max_workers=6: list(songs)[:target_limit])
+    monkeypatch.setattr(rs, "enrich_covers", lambda songs, max_workers=8: None)
+    r = client.get("/api/search?q=hello")
+    assert r.status_code == 200
+    body = r.get_json()
+    assert body["results"] and all(s["favorited"] is False for s in body["results"])
+
+
+def test_anonymous_play_url_allowed(client):
+    song = {"id": "bilibili_BV1anon", "title": "t", "artist": "a",
+            "platform": "bilibili", "play_url": "https://www.bilibili.com/video/BV1anon"}
+    r = client.post("/api/player/url", json={"song": song})
+    assert r.status_code == 200
+    assert r.get_json()["url"] == song["play_url"]
+
+
+def test_top_charts_anonymous_allowed(client):
+    r = client.get("/api/top-charts")
+    assert r.status_code == 200
+    assert isinstance(r.get_json()["songs"], list)
+
+
+def test_download_requires_login(client):
+    r = client.get("/api/download?platform=bilibili&song_id=BV1x&type=mp3")
+    assert r.status_code == 401
+
+
+# ===== 数据库层免费化 =====
+def test_admin_users_no_vip_table(client, admin_token):
+    r = client.get("/api/admin/users", headers={"X-Admin-Token": admin_token})
+    assert r.status_code == 200
+    assert isinstance(r.get_json()["users"], list)
+
+
+def test_register_no_free_vip(client):
+    email, user_id, token = _new_user(client)
+    from core.database import get_db
+    conn = get_db()
+    try:
+        tables = [row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
+    finally:
+        conn.close()
+    assert "vip" not in tables  # 新库不再建 vip 表（注册不送试用）
+
+
+# ===== 无网络路径 + 安全 =====
+def test_search_empty_query(client):
+    # 匿名搜索：空关键词仍400
+    r = client.get("/api/search")
+    assert r.status_code == 400
+
+
+def test_security_headers(client):
+    r = client.get("/")
+    assert r.status_code == 200
+    assert r.headers.get("X-Content-Type-Options") == "nosniff"
+    assert r.headers.get("X-Frame-Options") == "DENY"
+    assert "Content-Security-Policy" in r.headers
+
+
+def test_sensitive_path_blocked(client):
+    r = client.get("/data/favorites.db")
+    assert r.status_code == 404
+    r = client.get("/.env")
+    assert r.status_code == 404
+
+
+def test_image_proxy_bad_url(client):
+    r = client.get("/api/image/proxy")
+    assert r.status_code == 400
+    r = client.get("/api/image/proxy?url=http://192.168.1.1/x.jpg")
+    assert r.status_code == 403

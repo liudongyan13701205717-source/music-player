@@ -1,0 +1,7 @@
+flask
+bcrypt
+requests
+gunicorn
+# 说明：核心运行仅需以上四项。
+# 若启用音频指纹识别(core/recognition.py)，可能还需 faster-whisper / librosa 等额外依赖，
+# 该模块当前为懒加载/未接入，故未列入硬性依赖。

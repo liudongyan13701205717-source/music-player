@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>软件下载 - 音乐聚合器</title>
+<style>
+:root{--bg:#0a0a0a;--card:#1a1a1a;--border:#2a2a2a;--primary-start:#667eea;--primary-end:#764ba2;--fg:#e0e0e0;--text-dim:#888}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100vh}
+.header{background:var(--card);border-bottom:1px solid var(--border);padding:16px 20px;display:flex;align-items:center;justify-content:space-between}
+.header h1{font-size:1.2rem;background:linear-gradient(135deg,var(--primary-start),var(--primary-end));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.back-link{color:#667eea;text-decoration:none;font-size:0.9rem}
+.container{max-width:1180px;margin:0 auto;padding:20px}
+
+/* 网格布局 */
+.download-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+
+/* 下载卡片 - 类似Steam/App Store */
+.download-card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:14px;transition:all 0.2s}
+.download-card:hover{border-color:rgba(102,126,234,0.3);transform:translateY(-2px);box-shadow:0 8px 24px rgba(102,126,234,0.1)}
+.card-header{display:flex;gap:14px;align-items:flex-start}
+.card-icon{width:64px;height:64px;border-radius:14px;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden}
+.card-icon img{width:100%;height:100%;object-fit:cover}
+.card-icon svg{width:48px;height:48px}
+.card-icon.win{background:rgba(0,120,212,0.12)}
+.card-icon.macos,.card-icon.mac{background:rgba(255,255,255,0.08)}
+.card-icon.linux{background:rgba(235,156,0,0.12)}
+.card-icon.android{background:rgba(92,185,92,0.12)}
+.card-icon.ios{background:rgba(200,200,200,0.1)}
+.card-icon.other{background:rgba(158,158,158,0.12)}
+.card-info{flex:1;min-width:0}
+.card-name{font-size:1.05rem;font-weight:700;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card-platform{font-size:0.82rem;color:var(--text-dim);margin-bottom:6px}
+.card-desc{font-size:0.85rem;color:#aaa;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card-download{margin-top:auto}
+.card-download a{display:block;text-align:center;padding:12px 20px;background:linear-gradient(135deg,var(--primary-start),var(--primary-end));color:#fff;border-radius:10px;text-decoration:none;font-weight:600;font-size:0.95rem;transition:opacity 0.2s}
+.card-download a:hover{opacity:0.9}
+
+/* 空状态 */
+.empty-state{text-align:center;padding:80px 20px;color:var(--text-dim)}
+.empty-state .icon{font-size:3rem;margin-bottom:16px}
+
+.qr-modal{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;z-index:9999;padding:20px}
+.qr-box{background:#1a1a1a;border:1px solid var(--border);border-radius:18px;padding:20px;max-width:420px;width:100%;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.qr-box img{max-width:320px;max-height:320px;width:100%;height:auto;border-radius:12px;background:#fff;padding:8px}
+.qr-close{margin-top:14px;padding:10px 18px;background:#3a3a3a;color:#fff;border:0;border-radius:10px;cursor:pointer}
+@media(max-width:600px){
+  .download-grid{grid-template-columns:1fr}
+  .card-icon{width:52px;height:52px}
+}
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>软件下载 - 音乐聚合器</h1>
+  <a href="/" class="back-link">← 返回播放器</a>
+</div>
+<div class="container">
+  <div class="download-grid" id="downloadGrid">
+    <div class="empty-state"><div class="icon">加载中...</div></div>
+  </div>
+</div>
+<div class="qr-modal" id="iosQrModal" onclick="closeIosQr()"><div class="qr-box" onclick="event.stopPropagation()"><h3 style="margin-bottom:12px;color:#667eea">iOS免签二维码</h3><div style="font-size:13px;color:#aaa;margin-bottom:12px">请用手机扫码安装</div><img id="iosQrImage" src="" alt="iOS免签二维码"><button class="qr-close" onclick="closeIosQr()">关闭</button></div></div>
+<script>
+// 平台CSS类映射
+const platformClasses = {
+  'windows_x64': 'win',
+  'windows_arm': 'win',
+  'macos_x64': 'macos',
+  'macos_arm': 'macos',
+  'linux_amd64_appimage': 'linux',
+  'linux_amd64_deb': 'linux',
+  'android_apk': 'android',
+  'ios_unsigned': 'ios',
+};
+
+function getPlatformClass(platform) {
+  const p = (platform || '').toLowerCase();
+  for (const [key, val] of Object.entries(platformClasses)) {
+    if (p.includes(key)) return val;
+  }
+  return 'other';
+}
+
+function getPlatformName(platform) {
+  const p = (platform || '').toLowerCase();
+  const map = {
+    'windows_x64': 'Windows X64',
+    'windows_arm': 'Windows ARM',
+    'macos_x64': 'macOS X64',
+    'macos_arm': 'macOS ARM',
+    'linux_amd64_appimage': 'Linux AMD64 AppImage',
+    'linux_amd64_deb': 'Linux AMD64 deb',
+    'android_apk': 'Android APK',
+    'ios_unsigned': 'iOS免签',
+  };
+  if (map[p]) return map[p];
+  for (const [key, val] of Object.entries(map)) {
+    if (p.includes(key)) return val;
+  }
+  return platform || '通用';
+}
+
+// SVG操作系统图标
+function osIcon(platform) {
+  const p = (platform || '').toLowerCase();
+  if (p.includes('windows')) {
+    return '<svg width="48" height="48" viewBox="0 0 48 48"><rect x="4" y="4" width="18" height="18" rx="3" fill="#0078d4"/><rect x="26" y="4" width="18" height="18" rx="3" fill="#0078d4"/><rect x="4" y="26" width="18" height="18" rx="3" fill="#0078d4"/><rect x="26" y="26" width="18" height="18" rx="3" fill="#0078d4"/></svg>';
+  }
+  if (p.includes('mac') || p.includes('osx')) {
+    return '<svg width="48" height="48" viewBox="0 0 48 48"><circle cx="24" cy="20" r="4" fill="#a2aaad"/><path d="M20 26c-2 3-5 5-8 5-1 0-1-1 0-2 2-2 3-5 3-8 0-3 1-6 4-8 1-1 2 0 2 1 0 4-2 7-1 12z" fill="#a2aaad"/><path d="M28 26c2 3 5 5 8 5 1 0 1-1 0-2-2-2-3-5-3-8 0-3-1-6-4-8-1-1-2 0-2 1 0 4 2 7 1 12z" fill="#a2aaad"/></svg>';
+  }
+  if (p.includes('linux')) {
+    return '<svg width="48" height="48" viewBox="0 0 48 48"><ellipse cx="24" cy="16" rx="4" ry="5" fill="#e8a100"/><circle cx="24" cy="24" r="8" fill="#e8a100"/><rect x="12" y="30" width="24" height="10" rx="3" fill="#e8a100"/><rect x="18" y="8" width="3" height="8" rx="1.5" fill="#e8a100"/><rect x="27" y="8" width="3" height="8" rx="1.5" fill="#e8a100"/></svg>';
+  }
+  if (p.includes('android')) {
+    return '<svg width="48" height="48" viewBox="0 0 48 48"><rect x="10" y="10" width="28" height="26" rx="4" fill="#5cb85c"/><circle cx="18" cy="20" r="2" fill="#fff"/><circle cx="30" cy="20" r="2" fill="#fff"/><rect x="16" y="28" width="16" height="2" rx="1" fill="#fff"/><path d="M14 12l-4-4M34 12l4-4" stroke="#5cb85c" stroke-width="2" stroke-linecap="round"/></svg>';
+  }
+  if (p.includes('ios') || p.includes('iphone') || p.includes('ipad')) {
+    return '<svg width="48" height="48" viewBox="0 0 48 48"><rect x="14" y="4" width="20" height="40" rx="5" fill="#555"/><rect x="17" y="9" width="14" height="28" rx="1" fill="#222"/><circle cx="24" cy="42" r="2" fill="#555"/></svg>';
+  }
+  return '<svg width="48" height="48" viewBox="0 0 48 48"><rect x="8" y="8" width="32" height="32" rx="8" fill="#667eea"/><text x="24" y="30" text-anchor="middle" fill="#fff" font-size="20">↓</text></svg>';
+}
+
+async function loadDownloads() {
+  try {
+    const r = await fetch('/api/downloads');
+    const data = await r.json();
+    const items = data.downloads || [];
+    renderDownloads(items);
+  } catch(e) {
+    document.getElementById('downloadGrid').innerHTML = '<div class="empty-state"><div class="icon" style="font-size:2rem">❌</div><p>加载失败，请稍后重试</p></div>';
+  }
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function renderDownloads(items) {
+  const grid = document.getElementById('downloadGrid');
+  if (items.length === 0) {
+    grid.innerHTML = '<div class="empty-state"><div class="icon">📭</div><p>暂无下载内容</p></div>';
+    return;
+  }
+  
+  // 按名称分组，同一软件不同平台
+  const groups = {};
+  items.forEach(d => {
+    const name = d.name || '未命名';
+    if (!groups[name]) groups[name] = [];
+    groups[name].push(d);
+  });
+  
+  let html = '';
+  for (const [name, entries] of Object.entries(groups)) {
+    entries.forEach(d => {
+      const plat = d.platform || '通用';
+      const platClass = getPlatformClass(plat);
+      const platName = getPlatformName(plat);
+      const safeUrl = (d.download_url || '#').replace(/"/g, '&quot;');
+      const safeDesc = (d.description || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      const iconUrl = d.icon_url;
+      
+      let iconHtml;
+      if (iconUrl) {
+        iconHtml = '<img src="' + iconUrl + '" style="width:48px;height:48px;object-fit:cover" />';
+      } else {
+        iconHtml = '<div class="fallback-icon">' + osIcon(plat) + '</div>';
+      }
+      
+      const isIosUnsigned = (d.platform || '').toLowerCase() === 'ios_unsigned';
+      const actionLabel = isIosUnsigned ? '查看' : '下载 ' + platName;
+      const actionHtml = isIosUnsigned
+        ? '<button type="button" onclick="showIosQr(\'' + (d.icon_url || d.download_url || '').replace(/'/g, '&#39;') + '\')" class="card-download-btn" style="width:100%;padding:12px 20px;background:linear-gradient(135deg,var(--primary-start),var(--primary-end));color:#fff;border-radius:10px;border:0;font-weight:600;font-size:0.95rem;cursor:pointer">查看</button>'
+        : '<a href="' + safeUrl + '" class="card-download-btn" style="display:block;text-align:center;padding:12px 20px;background:linear-gradient(135deg,var(--primary-start),var(--primary-end));color:#fff;border-radius:10px;text-decoration:none;font-weight:600;font-size:0.95rem;transition:opacity 0.2s;" onmouseover="this.style.opacity=0.9" onmouseout="this.style.opacity=1">下载 ' + escapeHtml(platName) + '</a>';
+      html += '<div class="download-card">' +
+        '<div class="card-header">' +
+          '<div class="card-icon ' + platClass + '">' + iconHtml + '</div>' +
+          '<div class="card-info">' +
+            '<div class="card-name">' + escapeHtml(name) + '</div>' +
+            '<div class="card-platform">' + escapeHtml(platName) + '</div>' +
+            (safeDesc ? '<div class="card-desc">' + safeDesc + '</div>' : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="card-download">' + actionHtml + '</div>' +
+      '</div>';
+    });
+  }
+  
+  grid.innerHTML = html;
+}
+
+function showIosQr(url) {
+  if (!url) { alert('未配置二维码图片'); return; }
+  document.getElementById('iosQrImage').src = url;
+  document.getElementById('iosQrModal').style.display = 'flex';
+}
+function closeIosQr() {
+  document.getElementById('iosQrModal').style.display = 'none';
+}
+loadDownloads();
+</script>
+</body>
+</html>

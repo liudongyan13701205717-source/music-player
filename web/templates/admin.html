@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>管理后台</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a0a;color:#e0e0e0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;min-height:100vh}
+.topbar{background:#1a1a1a;border-bottom:1px solid #2a2a2a;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.topbar h1{font-size:18px;background:linear-gradient(135deg,#667eea,#764ba2);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.container{max-width:900px;margin:0 auto;padding:20px}
+.card{background:#1a1a1a;border:1px solid #2a2a2a;border-radius:12px;padding:20px;margin-bottom:16px}
+.card h3{font-size:16px;margin-bottom:12px;color:#667eea}
+input,select,button{padding:8px 12px;border-radius:8px;border:1px solid #3a3a3a;background:#0a0a0a;color:#e0e0e0;font-size:14px}
+input:focus,select:focus{outline:none;border-color:#667eea}
+button{background:linear-gradient(135deg,#667eea,#764ba2);border:none;color:#fff;cursor:pointer;font-weight:500}
+button:hover{opacity:0.9}
+.user-item{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid #2a2a2a;gap:12px;flex-wrap:wrap}
+.user-item:last-child{border-bottom:none}
+.result{padding:8px;border-radius:6px;margin-top:10px;display:none}
+.result.success{background:#1b5e20;color:#4caf50;display:block}
+.result.error{background:#b71c1c;color:#ef5350;display:block}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.back-link{color:#667eea;text-decoration:none;font-size:14px}
+#loginOverlay{position:fixed;top:0;left:0;right:0;bottom:0;background:#0a0a0a;display:flex;align-items:center;justify-content:center;z-index:100}
+.login-box{background:#1a1a1a;border:1px solid #2a2a2a;border-radius:12px;padding:30px;text-align:center;width:300px}
+.login-box input{margin:8px 0;width:100%}
+.login-box button{margin-top:12px;width:100%}
+#loginError{color:#f44336;font-size:13px;margin-top:8px;display:none}
+.spin{animation:spin 1s linear infinite}
+@keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+
+.user-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:640px){.container{padding:12px}.user-actions{width:100%;justify-content:flex-start}}
+</style>
+</head>
+<body>
+
+<div id="loginOverlay">
+  <div class="login-box">
+    <h2 style="margin-bottom:16px;color:#667eea">🔐 管理员登录</h2>
+    <input type="password" id="adminPwd" placeholder="输入管理员密码" autofocus autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" />
+    <button onclick="checkPwd()">验证</button>
+    <div id="loginError"></div>
+  </div>
+</div>
+
+<div id="mainContent" style="display:none">
+  <div class="topbar">
+    <h1>⚙️ 管理后台</h1>
+    <div style="display:flex;align-items:center;gap:12px">
+      <span style="font-size:12px;color:#888" id="adminStatus"></span>
+      <button onclick="logout()" style="background:#3a3a3a;font-size:12px;padding:4px 10px">退出</button>
+      <a href="/" class="back-link">← 返回</a>
+    </div>
+  </div>
+  <div class="container">
+
+    <!-- 数据统计 -->
+    <div class="card">
+      <h3>📊 数据统计</h3>
+      <div id="statsPanel" style="min-height:40px"></div>
+    </div>
+
+    <!-- 用户列表 -->
+    <div class="card">
+      <h3>👥 用户管理</h3>
+      <div class="row" style="margin-bottom:10px">
+        <button onclick="toggleSelectAll()" id="btnSelectAll" style="background:#3a3a3a">全选</button>
+        <button onclick="batchDeleteUsers()" id="btnBatchDelete" style="background:#f44336;display:none">批量删除 (<span id="selectedCount">0</span>)</button>
+      </div>
+      <div id="userList" style="min-height:60px"></div>
+    </div>
+
+    <!-- 下载软件管理 -->
+    <div class="card">
+      <h3>📦 音乐聚合器 - 下载管理</h3>
+      <div class="row" style="margin-bottom:10px">
+        <input type="text" id="dlName" placeholder="软件名称（如：音乐聚合器）" style="flex:1" />
+      </div>
+      <div class="row" style="margin-bottom:10px">
+        <select id="dlPlatform" style="flex:1" onchange="onPlatformChange()">
+          <option value="windows_x64">Windows X64</option>
+          <option value="windows_arm">Windows ARM</option>
+          <option value="macos_x64">macOS X64</option>
+          <option value="macos_arm">macOS ARM</option>
+          <option value="linux_amd64_appimage">Linux AMD64 AppImage</option>
+          <option value="linux_amd64_deb">Linux AMD64 deb</option>
+          <option value="android_apk">Android APK</option>
+          <option value="ios_unsigned">iOS免签</option>
+        </select>
+        <input type="text" id="dlDescription" placeholder="描述（可选）" style="flex:1" />
+      </div>
+      <div class="row" style="margin-bottom:10px">
+        <input type="text" id="dlUrl" placeholder="下载链接 / iOS免签入口链接" style="flex:2" />
+        <button id="btnUploadFile" onclick="openFileUploader()" style="background:#3a3a3a">上传安装包</button>
+      </div>
+      <div class="row" style="margin-bottom:10px">
+        <input type="text" id="dlIconUrl" placeholder="图标URL / iOS免签二维码图片URL" style="flex:2" />
+        <button id="btnUploadIcon" onclick="openIconUploader()" style="background:#3a3a3a">上传图片/图标</button>
+      </div>
+      <div class="row" style="margin-bottom:10px">
+        <button onclick="addDownload()" style="flex:1">➕ 添加</button>
+      </div>
+      <!-- 文件上传弹窗 -->
+      <div id="fileUploadModal" style="display:none;background:#0a0a0a;border:1px solid #2a2a2a;border-radius:12px;padding:16px;margin-bottom:12px">
+        <div style="font-size:14px;margin-bottom:8px">选择安装包文件上传到服务器：</div>
+        <input type="file" id="dlFileInput" accept=".exe,.msi,.zip,.dmg,.pkg,.app,.AppImage,.appimage,.deb,.apk" />
+        <button onclick="uploadSoftwareFile()" style="margin-left:8px">上传</button>
+        <button onclick="document.getElementById('fileUploadModal').style.display='none'" style="background:#3a3a3a;margin-left:4px">取消</button>
+        <div id="uploadResult" style="margin-top:8px;font-size:13px"></div>
+        <div id="uploadedFilesList" style="margin-top:8px;font-size:12px"></div>
+      </div>
+      <!-- 图标上传弹窗 -->
+      <div id="iconUploadModal" style="display:none;background:#0a0a0a;border:1px solid #2a2a2a;border-radius:12px;padding:16px;margin-bottom:12px">
+        <div style="font-size:14px;margin-bottom:8px">选择图标图片上传：</div>
+        <input type="file" id="dlIconInput" accept="image/*" />
+        <button onclick="uploadSoftwareIcon()" style="margin-left:8px">上传</button>
+        <button onclick="document.getElementById('iconUploadModal').style.display='none'" style="background:#3a3a3a;margin-left:4px">取消</button>
+        <div id="iconUploadResult" style="margin-top:8px;font-size:13px"></div>
+      </div>
+      <div id="iosQrHint" style="display:none;background:#111827;border:1px solid #667eea;border-radius:10px;padding:10px;margin-bottom:12px;font-size:13px;color:#cbd5e1">iOS免签说明：这里不上传安装包。请点击“上传iOS二维码图片”，上传后会自动填入二维码图片地址；添加后下载页按钮会显示“查看”，用户点击后弹出二维码扫码安装。</div>
+      <div id="downloadList" style="min-height:60px"></div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// === 服务器端认证，不再硬编码密码 ===
+let adminToken = '';
+
+// 检查是否已有有效的admin session
+async function checkSession() {
+  const saved = sessionStorage.getItem('admin_token');
+  if (saved) {
+    try {
+      const r = await fetch('/api/admin/check', {
+        headers: { 'X-Admin-Token': saved }
+      });
+      if (r.ok) {
+        adminToken = saved;
+        showMain();
+        return;
+      }
+    } catch(e) {}
+  }
+}
+
+checkSession();
+
+function checkPwd() {
+  const pwd = document.getElementById('adminPwd').value;
+  if (!pwd) return;
+  
+  const btn = document.querySelector('#loginOverlay button');
+  const orig = btn.textContent;
+  btn.textContent = '验证中...';
+  btn.disabled = true;
+  
+  fetch('/api/admin/auth', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: pwd })
+  }).then(r => r.json()).then(d => {
+    if (d.success) {
+      adminToken = d.token;
+      sessionStorage.setItem('admin_token', d.token);
+      showMain();
+    } else {
+      const err = document.getElementById('loginError');
+      err.textContent = d.error || '密码错误';
+      err.style.display = 'block';
+      btn.textContent = orig;
+      btn.disabled = false;
+      document.getElementById('adminPwd').value = '';
+    }
+  }).catch(() => {
+    document.getElementById('loginError').textContent = '网络错误';
+    document.getElementById('loginError').style.display = 'block';
+    btn.textContent = orig;
+    btn.disabled = false;
+  });
+}
+
+function showMain() {
+  document.getElementById('loginOverlay').style.display = 'none';
+  document.getElementById('mainContent').style.display = 'block';
+  document.getElementById('adminStatus').textContent = '✅ 已认证';
+  loadStats();
+  loadUsers();
+  loadDownloads();
+  onPlatformChange();
+}
+
+function logout() {
+  const tok = adminToken;
+  adminToken = '';
+  sessionStorage.removeItem('admin_token');
+  document.getElementById('mainContent').style.display = 'none';
+  document.getElementById('loginOverlay').style.display = 'flex';
+  document.getElementById('adminPwd').value = '';
+  fetch('/api/admin/logout', {
+    method: 'POST',
+    headers: { 'X-Admin-Token': tok }
+  }).catch(() => {});
+}
+
+// 事件委托：处理userList内的删除按钮点击
+document.getElementById('userList').addEventListener('click', function(e) {
+  const btn = e.target.closest('.btn-delete-user');
+  if (btn) {
+    deleteUser(decodeURIComponent(btn.getAttribute('data-email') || ''));
+  }
+});
+
+async function loadStats() {
+  try {
+    const r = await fetch('/api/admin/stats', {
+      headers: { 'X-Admin-Token': adminToken }
+    });
+    if (r.status === 403) { logout(); return; }
+    const data = await r.json();
+    const panel = document.getElementById('statsPanel');
+    panel.innerHTML = '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px">' +
+      '<div style="text-align:center;padding:12px;background:rgba(102,126,234,0.1);border-radius:8px">' +
+        '<div style="font-size:24px;font-weight:700;color:#667eea">' + (data.total_users||0) + '</div>' +
+        '<div style="font-size:12px;color:#888">总用户</div>' +
+      '</div>' +
+      '<div style="text-align:center;padding:12px;background:rgba(255,193,7,0.1);border-radius:8px">' +
+        '<div style="font-size:24px;font-weight:700;color:#ffc107">' + (data.total_plays||0) + '</div>' +
+        '<div style="font-size:12px;color:#888">总播放</div>' +
+      '</div>' +
+      '<div style="text-align:center;padding:12px;background:rgba(156,39,176,0.1);border-radius:8px">' +
+        '<div style="font-size:24px;font-weight:700;color:#9c27b0">' + (data.today_plays||0) + '</div>' +
+        '<div style="font-size:12px;color:#888">今日播放</div>' +
+      '</div>' +
+      '<div style="text-align:center;padding:12px;background:rgba(255,152,0,0.1);border-radius:8px">' +
+        '<div style="font-size:24px;font-weight:700;color:#ff9800">' + (data.unique_songs||0) + '</div>' +
+        '<div style="font-size:12px;color:#888">唯一歌曲</div>' +
+      '</div>' +
+    '</div>';
+  } catch(e) {
+    document.getElementById('statsPanel').innerHTML = '<div style="color:#888;text-align:center;padding:10px">加载失败</div>';
+  }
+}
+
+async function loadUsers() {
+  try {
+    const r = await fetch('/api/admin/users', {
+      headers: { 'X-Admin-Token': adminToken }
+    });
+    if (r.status === 403) {
+      logout();
+      return;
+    }
+    const data = await r.json();
+    const list = document.getElementById('userList');
+    if (!data.users || data.users.length === 0) {
+      list.innerHTML = '<div style="color:#666;text-align:center;padding:20px">暂无用户</div>';
+      updateBatchButtons();
+      return;
+    }
+    list.innerHTML = data.users.map(u => {
+      const rawEmail = u.email || '';
+      const safeEmail = rawEmail.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      const encodedEmail = encodeURIComponent(rawEmail);
+      return '<div class="user-item">' +
+        '<div style="display:flex;align-items:center;gap:8px;flex:1;min-width:0">' +
+          '<input type="checkbox" class="user-check" data-email="' + encodedEmail + '" onchange="updateBatchButtons()" style="flex-shrink:0;width:16px;height:16px;cursor:pointer" />' +
+          '<div style="min-width:0">' +
+            '<div style="font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + safeEmail + '</div>' +
+            '<div style="font-size:11px;color:#666">ID: ' + u.user_id + ' · 注册: ' + ((u.created_at||'').split(' ')[0] || '?') + '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="user-actions">' +
+          '<button type="button" onclick="resetPassword(decodeURIComponent(this.getAttribute(\"data-email\")))" data-email="' + encodedEmail + '" style="background:none;border:1px solid #667eea;color:#667eea;padding:2px 8px;border-radius:6px;font-size:11px;cursor:pointer">重置密码</button>' + '<button type="button" data-email="' + encodedEmail + '" class="btn-delete-user" style="background:none;border:1px solid #f44336;color:#f44336;padding:2px 8px;border-radius:6px;font-size:11px;cursor:pointer">删除</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+    updateBatchButtons();
+  } catch(e) {
+    document.getElementById('userList').innerHTML = '<div style="color:#f44336;text-align:center;padding:20px">加载失败</div>';
+    updateBatchButtons();
+  }
+}
+
+async function deleteUser(email) {
+  if (!confirm('确定删除用户 ' + email + ' 吗？此操作不可撤销！')) return;
+  try {
+    const r = await fetch('/api/admin/delete-user', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Admin-Token': adminToken },
+      body: JSON.stringify({ email: email })
+    });
+    const data = await r.json();
+    if (data.success) { loadUsers(); loadStats(); }
+    else { alert('删除失败: ' + (data.error || '未知错误')); }
+  } catch(e) { alert('网络错误'); }
+}
+
+// ===== 重置用户密码 =====
+function resetPassword(email) {
+  const newPwd = prompt('为用户 ' + email + ' 设置新密码（至少6位）：');
+  if (!newPwd) return;
+  if (newPwd.length < 6) { alert('密码至少6位'); return; }
+  fetch('/api/admin/reset-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Admin-Token': adminToken },
+    body: JSON.stringify({ email: email, new_password: newPwd })
+  }).then(r => r.json()).then(d => {
+    if (d.success) alert('✅ 已重置 ' + email + ' 的密码，请告知用户用新密码登录');
+    else alert('❌ ' + (d.error || '重置失败'));
+  }).catch(() => alert('网络错误'));
+}
+
+function updateBatchButtons() {
+  const checks = document.querySelectorAll('.user-check:checked');
+  const count = checks.length;
+  document.getElementById('selectedCount').textContent = count;
+  document.getElementById('btnBatchDelete').style.display = count > 0 ? 'inline-block' : 'none';
+  const all = document.querySelectorAll('.user-check');
+  document.getElementById('btnSelectAll').textContent = all.length > 0 && count === all.length ? '取消全选' : '全选';
+}
+
+function toggleSelectAll() {
+  const checks = document.querySelectorAll('.user-check');
+  const allChecked = document.querySelectorAll('.user-check:checked').length === checks.length;
+  checks.forEach(c => c.checked = !allChecked);
+  updateBatchButtons();
+}
+
+async function batchDeleteUsers() {
+  const checks = document.querySelectorAll('.user-check:checked');
+  if (checks.length === 0) return;
+  const emails = Array.from(checks).map(c => decodeURIComponent(c.getAttribute('data-email') || ''));
+  if (!confirm('确定删除 ' + emails.length + ' 个用户吗？此操作不可撤销！')) return;
+  try {
+    const r = await fetch('/api/admin/batch-delete-users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Admin-Token': adminToken },
+      body: JSON.stringify({ emails })
+    });
+    const data = await r.json();
+    if (data.success_flag) {
+      alert('已删除 ' + data.success + ' 个用户');
+    } else {
+      alert('删除完成：成功 ' + data.success + ' 个，失败 ' + data.failed + ' 个' + (data.errors.length ? '\n' + data.errors.join('\n') : ''));
+    }
+    loadUsers();
+    loadStats();
+    updateBatchButtons();
+  } catch(e) { alert('网络错误'); }
+}
+
+// ===== 下载软件管理 =====
+async function loadDownloads() {
+  try {
+    const r = await fetch('/api/admin/downloads', {
+      headers: { 'X-Admin-Token': adminToken }
+    });
+    if (r.status === 403) { logout(); return; }
+    const data = await r.json();
+    const list = document.getElementById('downloadList');
+    if (!data.downloads || data.downloads.length === 0) {
+      list.innerHTML = '<div style="color:#666;text-align:center;padding:20px">暂无下载项</div>';
+      return;
+    }
+    list.innerHTML = data.downloads.map(d => {
+      const safeName = (d.name||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;');
+      const safeDesc = (d.description||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      const iconSrc = d.icon_url || '';
+      let iconPreview;
+      if (iconSrc) {
+        iconPreview = '<img src="' + iconSrc + '" style="width:48px;height:48px;border-radius:8px;object-fit:cover" />';
+      } else {
+        iconPreview = '<div style="width:48px;height:48px;border-radius:8px;background:#2a2a2a;display:flex;align-items:center;justify-content:center;font-size:1.5rem">' + getPlatformEmoji(d.platform) + '</div>';
+      }
+      return '<div class="user-item" style="flex-wrap:wrap;gap:12px;align-items:center">' +
+        '<div style="width:48px;height:48px;flex-shrink:0">' + iconPreview + '</div>' +
+        '<div style="flex:1;min-width:200px">' +
+          '<div style="font-size:14px;font-weight:600">' + safeName + '</div>' +
+          '<div style="font-size:11px;color:#666">' + getPlatformName(d.platform) + '</div>' +
+          (d.description ? '<div style="font-size:11px;color:#888;margin-top:2px">' + safeDesc + '</div>' : '') +
+        '</div>' +
+        '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;flex-wrap:wrap">' +
+          '<button onclick="toggleDownloadActive(' + d.id + ',' + (d.is_active?1:0) + ')" ' +
+            'style="background:' + (d.is_active ? '#1b5e20' : '#555') + ';font-size:11px;padding:2px 8px;border-radius:4px;border:none;color:#fff;cursor:pointer">' +
+            (d.is_active ? '已上架' : '已下架') + '</button>' +
+          '<button onclick="openFileUploaderForItem(' + d.id + ',\'' + (d.name||'').replace(/'/g,"\\'") + '\')" style="background:#3a3a3a;font-size:11px;padding:2px 8px;border-radius:4px;border:1px solid #444;color:#ccc;cursor:pointer">📁 覆盖文件</button>' +
+          '<button onclick="uploadIconForItem(' + d.id + ',\'' + (d.name||'').replace(/'/g,"\\'") + '\')" style="background:#3a3a3a;font-size:11px;padding:2px 8px;border-radius:4px;border:1px solid #444;color:#ccc;cursor:pointer">🖼 更新图标</button>' +
+          '<button onclick="deleteDownload(' + d.id + ')" style="background:none;border:1px solid #f44336;color:#f44336;padding:2px 8px;border-radius:6px;font-size:11px;cursor:pointer">删除</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+  } catch(e) { document.getElementById('downloadList').innerHTML = '<div style="color:#f44336;text-align:center;padding:20px">加载失败</div>'; }
+}
+
+async function addDownload() {
+  const name = document.getElementById('dlName').value.trim();
+  const platform = document.getElementById('dlPlatform').value;
+  let url = document.getElementById('dlUrl').value.trim();
+  const iconUrl = document.getElementById('dlIconUrl').value.trim();
+  if (platform === 'ios_unsigned') {
+    if (!url && iconUrl) url = iconUrl;
+    if (!iconUrl) { alert('iOS免签必须先上传二维码图片'); return; }
+  }
+  if (!name || !platform || !url) {
+    alert(platform === 'ios_unsigned' ? '请填写iOS免签入口链接，或先上传二维码图片' : '请填写名称、平台和下载链接');
+    return;
+  }
+  try {
+    const r = await fetch('/api/admin/downloads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Admin-Token': adminToken },
+      body: JSON.stringify({
+        name, platform, download_url: url,
+        description: document.getElementById('dlDescription').value.trim(),
+        icon_url: iconUrl,
+        category: 'music',
+        sort_order: 0
+      })
+    });
+    const data = await r.json();
+    if (data.success) {
+      alert('✅ 添加成功');
+      document.getElementById('dlName').value = '';
+      document.getElementById('dlUrl').value = '';
+      document.getElementById('dlDescription').value = '';
+      document.getElementById('dlIconUrl').value = '';
+      loadDownloads();
+    } else {
+      alert('❌ ' + (data.error || '添加失败'));
+    }
+  } catch(e) { alert('网络错误'); }
+}
+
+async function toggleDownloadActive(id, active) {
+  try {
+    const r = await fetch('/api/admin/downloads/' + id, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-Admin-Token': adminToken },
+      body: JSON.stringify({ is_active: !active })
+    });
+    const data = await r.json();
+    if (data.success) loadDownloads();
+    else alert('操作失败');
+  } catch(e) { alert('网络错误'); }
+}
+
+async function deleteDownload(id) {
+  if (!confirm('确定删除此下载项吗？')) return;
+  try {
+    const r = await fetch('/api/admin/downloads/' + id, {
+      method: 'DELETE',
+      headers: { 'X-Admin-Token': adminToken }
+    });
+    const data = await r.json();
+    if (data.success) loadDownloads();
+    else alert('删除失败');
+  } catch(e) { alert('网络错误'); }
+}
+
+function getPlatformEmoji(platform) {
+  const p = (platform || '').toLowerCase();
+  if (p.includes('windows')) return 'WIN';
+  if (p.includes('mac')) return 'MAC';
+  if (p.includes('linux')) return 'LIN';
+  if (p.includes('android')) return 'APK';
+  if (p.includes('ios')) return 'IOS';
+  return 'APP';
+}
+
+function getPlatformName(platform) {
+  const p = (platform || '').toLowerCase();
+  const map = {
+    'windows_x64': 'Windows X64',
+    'windows_arm': 'Windows ARM',
+    'macos_x64': 'macOS X64',
+    'macos_arm': 'macOS ARM',
+    'linux_amd64_appimage': 'Linux AMD64 AppImage',
+    'linux_amd64_deb': 'Linux AMD64 deb',
+    'android_apk': 'Android APK',
+    'ios_unsigned': 'iOS免签',
+  };
+  if (map[p]) return map[p];
+  for (const [key, val] of Object.entries(map)) {
+    if (p.includes(key)) return val;
+  }
+  return platform || '通用';
+}
+
+function onPlatformChange() {
+  const platform = document.getElementById('dlPlatform').value;
+  const isIos = platform === 'ios_unsigned';
+  document.getElementById('btnUploadFile').disabled = isIos;
+  document.getElementById('btnUploadFile').style.opacity = isIos ? '0.45' : '1';
+  document.getElementById('btnUploadFile').textContent = isIos ? 'iOS免签不上传安装包' : '上传安装包';
+  document.getElementById('btnUploadIcon').textContent = isIos ? '上传iOS二维码图片' : '上传图片/图标';
+  document.getElementById('dlUrl').placeholder = isIos ? '可选：iOS免签入口链接；主要使用二维码图片' : '下载链接（也可上传安装包自动填入）';
+  document.getElementById('dlIconUrl').placeholder = isIos ? 'iOS免签二维码图片URL（点击右侧按钮上传）' : '图标图片URL';
+  const hint = document.getElementById('iosQrHint');
+  if (hint) hint.style.display = isIos ? 'block' : 'none';
+}
+
+function openFileUploader() {
+  currentUploadItemId = null;
+  currentUploadItemName = '';
+  if (document.getElementById('dlPlatform').value === 'ios_unsigned') { alert('iOS免签不上传安装包，请上传二维码/图片或填写入口链接'); return; }
+  document.getElementById('fileUploadModal').style.display = 'block';
+  document.getElementById('uploadResult').textContent = '';
+  loadUploadedFiles();
+}
+
+async function uploadSoftwareFile() {
+  const file = document.getElementById('dlFileInput').files[0];
+  const resultDiv = document.getElementById('uploadResult');
+  if (!file) { resultDiv.textContent = '请选择文件'; return; }
+  resultDiv.textContent = '上传中...';
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+    const r = await fetch('/api/admin/upload-file', {
+      method: 'POST',
+      headers: { 'X-Admin-Token': adminToken },
+      body: formData
+    });
+    const data = await r.json();
+    if (data.success) {
+      resultDiv.innerHTML = '<span style="color:#4caf50">✅ 上传成功！</span>';
+      document.getElementById('dlUrl').value = data.url;
+      loadUploadedFiles();
+    } else {
+      resultDiv.innerHTML = '<span style="color:#f44336">❌ ' + (data.error || '上传失败') + '</span>';
+    }
+  } catch(e) { resultDiv.innerHTML = '<span style="color:#f44336">网络错误</span>'; }
+}
+
+async function loadUploadedFiles() {
+  try {
+    const r = await fetch('/api/admin/download-files', {
+      headers: { 'X-Admin-Token': adminToken }
+    });
+    const data = await r.json();
+    if (data.files && data.files.length > 0) {
+      document.getElementById('uploadedFilesList').innerHTML =
+        data.files.map(f =>
+          '<div style="font-size:12px;padding:4px 0;border-bottom:1px solid #2a2a2a;display:flex;align-items:center;justify-content:space-between">' +
+            '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:70%">' +
+              '<a href="' + f.url + '" target="_blank" style="color:#667eea;text-decoration:none">' + f.name + '</a>' +
+            '</span>' +
+            '<button onclick="deleteUploadedFile(\'' + f.name + '\')" style="background:none;border:1px solid #f44336;color:#f44336;padding:1px 6px;border-radius:4px;font-size:10px;cursor:pointer">删除</button>' +
+          '</div>'
+        ).join('');
+    } else {
+      document.getElementById('uploadedFilesList').innerHTML = '<div style="font-size:12px;color:#666">暂无上传文件</div>';
+    }
+  } catch(e) {}
+}
+
+async function deleteUploadedFile(filename) {
+  if (!confirm('确定删除文件 ' + filename + ' 吗？')) return;
+  try {
+    const r = await fetch('/api/admin/delete-file/' + encodeURIComponent(filename), {
+      method: 'DELETE',
+      headers: { 'X-Admin-Token': adminToken }
+    });
+    const data = await r.json();
+    if (data.success) {
+      loadUploadedFiles();
+    } else {
+      alert('删除失败');
+    }
+  } catch(e) { alert('网络错误'); }
+}
+
+// ===== 新增：每项目图标上传弹窗管理 =====
+let currentUploadItemId = null;
+let currentUploadItemName = '';
+let currentUploadItemIconUrl = '';
+
+function openIconUploader() {
+  document.getElementById('iconUploadModal').style.display = 'block';
+  document.getElementById('iconUploadResult').textContent = '';
+}
+
+function uploadSoftwareIcon() {
+  const file = document.getElementById('dlIconInput').files[0];
+  const resultDiv = document.getElementById('iconUploadResult');
+  if (!file) { resultDiv.textContent = '请选择图标文件'; return; }
+  resultDiv.textContent = '上传中...';
+  const formData = new FormData();
+  formData.append('icon', file);
+  fetch('/api/admin/upload-icon', {
+    method: 'POST',
+    headers: { 'X-Admin-Token': adminToken },
+    body: formData
+  }).then(resp => resp.json()).then(data => {
+    if (data.success) {
+      document.getElementById('dlIconUrl').value = data.url;
+      if (document.getElementById('dlPlatform').value === 'ios_unsigned' && !document.getElementById('dlUrl').value.trim()) {
+        document.getElementById('dlUrl').value = data.url;
+      }
+      resultDiv.innerHTML = '<span style="color:#4caf50">✅ 图片上传成功！</span>';
+    } else {
+      resultDiv.innerHTML = '<span style="color:#f44336">❌ ' + (data.error || '上传失败') + '</span>';
+    }
+  }).catch(() => { resultDiv.innerHTML = '<span style="color:#f44336">网络错误</span>'; });
+}
+
+// 为特定下载项打开文件上传弹窗，用于覆盖旧文件
+function openFileUploaderForItem(itemId, itemName) {
+  currentUploadItemId = itemId;
+  currentUploadItemName = itemName;
+  document.getElementById('fileUploadModal').style.display = 'block';
+  document.getElementById('uploadResult').textContent = '即将上传文件覆盖: ' + itemName;
+}
+
+// 上传文件并关联到特定下载项
+async function uploadSoftwareFileForItem() {
+  const file = document.getElementById('dlFileInput').files[0];
+  const resultDiv = document.getElementById('uploadResult');
+  if (!file) { resultDiv.textContent = '请选择文件'; return; }
+  if (!currentUploadItemId) {
+    // 没有指定下载项，走原有逻辑
+    return uploadSoftwareFile();
+  }
+  resultDiv.textContent = '上传中...';
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+    const r = await fetch('/api/admin/upload-file?download_id=' + currentUploadItemId, {
+      method: 'POST',
+      headers: { 'X-Admin-Token': adminToken },
+      body: formData
+    });
+    const data = await r.json();
+    if (data.success) {
+      resultDiv.innerHTML = '<span style="color:#4caf50">✅ 上传成功！</span>';
+      loadDownloads();
+    } else {
+      resultDiv.innerHTML = '<span style="color:#f44336">❌ ' + (data.error || '上传失败') + '</span>';
+    }
+  } catch(e) { resultDiv.innerHTML = '<span style="color:#f44336">网络错误</span>'; }
+}
+
+// 为特定下载项上传图标并更新
+async function uploadIconForItem(itemId, itemName) {
+  currentUploadItemId = itemId;
+  currentUploadItemName = itemName;
+  // 先弹出一个临时对话框让用户选图标
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  input.onchange = async function() {
+    const file = input.files[0];
+    if (!file) return;
+    try {
+      const formData = new FormData();
+      formData.append('icon', file);
+      const r = await fetch('/api/admin/upload-icon?download_id=' + itemId, {
+        method: 'POST',
+        headers: { 'X-Admin-Token': adminToken },
+        body: formData
+      });
+      const data = await r.json();
+      if (data.success) {
+        alert('✅ 图标上传成功！');
+        loadDownloads();
+      } else {
+        alert('❌ ' + (data.error || '上传失败'));
+      }
+    } catch(e) { alert('网络错误'); }
+  };
+  input.click();
+}
+
+// 更新下载项的图标URL
+async function updateItemIcon(itemId, iconUrl) {
+  try {
+    const r = await fetch('/api/admin/downloads/' + itemId, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-Admin-Token': adminToken },
+      body: JSON.stringify({ icon_url: iconUrl })
+    });
+    const data = await r.json();
+    if (data.success) loadDownloads();
+    else alert('操作失败');
+  } catch(e) { alert('网络错误'); }
+}
+
+// 更新下载项的下载URL（覆盖旧文件）
+async function updateItemDownloadUrl(itemId, newUrl) {
+  try {
+    const r = await fetch('/api/admin/downloads/' + itemId, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-Admin-Token': adminToken },
+      body: JSON.stringify({ download_url: newUrl })
+    });
+    const data = await r.json();
+    if (data.success) {
+      alert('✅ 更新成功');
+      loadDownloads();
+    } else {
+      alert('❌ 更新失败');
+    }
+  } catch(e) { alert('网络错误'); }
+}
+
+// 重写原有 uploadSoftwareFile，使其支持覆盖逻辑
+async function uploadSoftwareFile() {
+  const file = document.getElementById('dlFileInput').files[0];
+  const resultDiv = document.getElementById('uploadResult');
+  if (!file) { resultDiv.textContent = '请选择文件'; return; }
+  resultDiv.textContent = '上传中...';
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+    let url = '/api/admin/upload-file';
+    if (currentUploadItemId) {
+      url += '?download_id=' + currentUploadItemId;
+    }
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'X-Admin-Token': adminToken },
+      body: formData
+    });
+    const data = await r.json();
+    if (data.success) {
+      if (currentUploadItemId) {
+        // 覆盖模式：直接更新下载项
+        await updateItemDownloadUrl(currentUploadItemId, data.url);
+        document.getElementById('fileUploadModal').style.display = 'none';
+        currentUploadItemId = null;
+      } else {
+        // 普通模式：填充URL供用户选择
+        resultDiv.innerHTML = '<span style="color:#4caf50">✅ 上传成功！</span>';
+        document.getElementById('dlUrl').value = data.url;
+        loadUploadedFiles();
+      }
+    } else {
+      resultDiv.innerHTML = '<span style="color:#f44336">❌ ' + (data.error || '上传失败') + '</span>';
+    }
+  } catch(e) { resultDiv.innerHTML = '<span style="color:#f44336">网络错误</span>'; }
+}
+</script>
+</body>
+</html>

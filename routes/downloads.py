@@ -1,0 +1,443 @@
+"""下载端点：MP3同步下载、MP4异步下载（X-Accel-Redirect）、批量下载"""
+import os
+import re
+import time
+import secrets
+import threading
+import logging
+
+from flask import Blueprint, jsonify, request, Response, send_file as flask_send_file
+
+from core.helpers import log, _mark_song_unplayable
+from routes.common import _check_rate_limit, _get_user_id_from_request
+
+bp = Blueprint("downloads", __name__)
+project_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+# ===== 下载端点 =====
+@bp.route("/api/download", methods=["GET", "POST"])
+def api_download():
+    """MP3同步下载（小文件），MP4走异步prepare/status/file"""
+    rate_err = _check_rate_limit()
+    if rate_err: return rate_err
+    user_id = _get_user_id_from_request()
+    if not user_id:
+        return jsonify({"error": "请先登录", "require_login": True}), 401
+    platform = request.args.get("platform", "")
+    song_id = request.args.get("song_id", "")
+    title = request.args.get("title", "")
+    dl_type = request.args.get("type", "mp3")
+    if not platform or not song_id:
+        return jsonify({"error": "Missing platform or song_id"}), 400
+    if platform != "bilibili":
+        return jsonify({"error": "不支持的平台"}), 400
+
+    if dl_type == "mp3":
+        return _download_via_ytdlp(song_id, title, is_video=False)
+    if dl_type == "mp4":
+        return _download_via_ytdlp(song_id, title, is_video=True)
+    return jsonify({"error": "不支持的下载类型"}), 400
+
+
+def _download_via_ytdlp(song_id: str, title: str, is_video: bool = False):
+    try:
+        from yt_dlp import YoutubeDL
+    except Exception as e:
+        return jsonify({"error": f"下载组件缺失: {e}"}), 500
+    url = f"https://www.bilibili.com/video/{song_id}"
+    cookie_str = ""
+    try:
+        from sources.bilibili import get_cookie_string as _gcs
+        cookie_str = _gcs() or ""
+    except Exception:
+        pass
+    ydl_opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "overwrites": True,
+        "noplaylist": True,
+        "geo_bypass": True,
+        "referer": "https://www.bilibili.com/",
+        "http_headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+            "Sec-Fetch-Site": "same-origin",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-User": "?1",
+            "Sec-Fetch-Dest": "document",
+        },
+        "extractor_args": {"bilibili": {"comment_sort": ["hot"]}},
+        "merge_output_format": "mp4",
+    }
+    if cookie_str:
+        ydl_opts["http_headers"]["Cookie"] = cookie_str
+    if is_video:
+        ydl_opts.update({
+            "format": "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
+            "outtmpl": os.path.join(MP4_TMP_DIR, f"{song_id}.%(ext)s"),
+            "consoletitle": True,
+        })
+    else:
+        ydl_opts.update({
+            "format": "bestaudio/best",
+            "outtmpl": os.path.join(MP4_TMP_DIR, f"{song_id}.%(ext)s"),
+            "postprocessors": [
+                {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}
+            ],
+        })
+    safe_title = (title or song_id).replace(" ", "_")
+    safe_title = re.sub(r"[^\w\-_\. ]", "", safe_title)[:50]
+    info = None
+    try:
+        from urllib.parse import quote as _urlquote
+        with YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            out_path = ydl.prepare_filename(info)
+            if not is_video:
+                out_path = os.path.splitext(out_path)[0] + ".mp3"
+    except Exception as e:
+        return jsonify({"error": f"下载失败: {e}"}), 502
+    if not out_path or not os.path.exists(out_path):
+        return jsonify({"error": "文件生成失败"}), 502
+    ext = os.path.splitext(out_path)[1].lower()
+    mime = "video/mp4" if ext == ".mp4" else "audio/mpeg"
+    final_name = f"{safe_title}{ext}"
+    encoded_final = _urlquote(final_name, safe="!#$&+-.^_`|~")
+    return flask_send_file(
+        out_path,
+        mimetype=mime,
+        as_attachment=True,
+        download_name=final_name,
+    )
+
+
+# ===== MP4异步下载（Nginx X-Accel-Redirect 大文件零拷贝）=====
+_mp4_tasks = {}
+_MP4_TASK_TTL = 3600  # 任务1小时后自动过期
+_PREPARE_ACTIVE = 0
+_PREPARE_MAX = 2       # 最多同时2个prepare线程
+_PREPARE_LOCK = threading.Lock()
+
+# 临时文件目录——Nginx需要alias到这里
+MP4_TMP_DIR = os.path.join(project_dir, "tmp_downloads")
+os.makedirs(MP4_TMP_DIR, exist_ok=True)
+
+def _schedule_cleanup(file_path, task_id, delay=90):
+    """延迟清理：下载完成后等90秒再删文件（支持断线重试）"""
+    def _do():
+        time.sleep(delay)
+        try: os.unlink(file_path)
+        except: pass
+        try: del _mp4_tasks[task_id]
+        except: pass
+    threading.Thread(target=_do, daemon=True).start()
+
+def _cleanup_mp4_files():
+    """清理tmp_downloads目录中超过1小时的残留文件"""
+    now = time.time()
+    try:
+        for f in os.listdir(MP4_TMP_DIR):
+            fp = os.path.join(MP4_TMP_DIR, f)
+            if os.path.isfile(fp) and now - os.path.getmtime(fp) > 3600:
+                try: os.unlink(fp)
+                except: pass
+    except: pass
+
+def _cleanup_mp4_tasks():
+    """清理过期的MP4下载任务"""
+    now = time.time()
+    expired = [k for k, v in _mp4_tasks.items() if now - v.get("_created", 0) > _MP4_TASK_TTL]
+    for k in expired:
+        _mp4_tasks.pop(k, None)
+
+def _mp4_cleanup_thread():
+    """后台定时清理MP4任务和临时文件（每5分钟）"""
+    while True:
+        time.sleep(300)
+        try:
+            _cleanup_mp4_tasks()
+            _cleanup_mp4_files()
+        except Exception:
+            pass
+
+def start_cleanup_thread():
+    """启动后台清理线程（每worker一次）"""
+    threading.Thread(target=_mp4_cleanup_thread, daemon=True).start()
+
+
+@bp.route("/api/download/prepare", methods=["GET", "POST"])
+def api_download_prepare():
+    """MP4异步下载第一步：创建下载任务（最多2个并发prepare）"""
+    rate_err = _check_rate_limit()
+    if rate_err: return rate_err
+    user_id = _get_user_id_from_request()
+    if not user_id:
+        return jsonify({"error": "请先登录", "require_login": True}), 401
+
+    import uuid
+    from sources.bilibili import get_bilibili_video
+
+    platform = request.args.get("platform") or request.values.get("platform") or "bilibili"
+    song_id = request.args.get("song_id") or request.values.get("song_id")
+    title = request.args.get("title") or request.values.get("title") or ""
+    if not song_id:
+        return jsonify({"error": "缺少song_id参数"}), 400
+    if song_id.startswith("bilibili_"):
+        song_id = song_id.replace("bilibili_", "", 1)
+
+    task_id = str(uuid.uuid4())[:8]
+    file_token = secrets.token_urlsafe(24)
+    _mp4_tasks[task_id] = {"status": "preparing", "path": None, "error": None, "title": title, "song_id": song_id, "user_id": str(user_id), "file_token": file_token, "_created": time.time()}
+
+    # 并发限制：最多2个prepare同时运行（在锁内完成检查和递增）
+    global _PREPARE_ACTIVE
+    with _PREPARE_LOCK:
+        if _PREPARE_ACTIVE >= _PREPARE_MAX:
+            return jsonify({"error": "服务器繁忙，请稍后重试"}), 503
+    def _bg_prepare():
+        global _PREPARE_ACTIVE
+        import requests as _req
+        import tempfile as _tempfile
+        import subprocess as _sp
+        v_tmp = None
+        a_tmp = None
+        merged_path = None
+        try:
+            data = get_bilibili_video(song_id, want_both=True)
+            if not data:
+                _mark_song_unplayable(song_id, "MP4解析失败")
+                _mp4_tasks[task_id]["status"] = "error"
+                _mp4_tasks[task_id]["error"] = "这首歌已下架或暂时无法下载，请换一首"
+                return
+            durl_video_url = data.get("durl_video", "")
+            dash_audio_url = data.get("dash_audio", "")
+            # 使用带Cookie的Session下载CDN（B站CDN验证SESSDATA cookie）
+            bili_session = None
+            try:
+                from sources.bilibili import _make_session as _bili_session_fn
+                bili_session = _bili_session_fn()
+                bili_session.headers.update({
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                    "Referer": "https://www.bilibili.com/"
+                })
+            except Exception:
+                bili_session = _req.Session()
+                bili_session.headers.update({
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                    "Referer": "https://www.bilibili.com/"
+                })
+            # 磁盘空间保护：tmp_downloads超过2GB时只下音频
+            tmp_size = sum(os.path.getsize(os.path.join(MP4_TMP_DIR, f))
+                           for f in os.listdir(MP4_TMP_DIR)
+                           if os.path.isfile(os.path.join(MP4_TMP_DIR, f))) if os.path.isdir(MP4_TMP_DIR) else 0
+            skip_video = tmp_size > 2 * 1024 * 1024 * 1024
+            if skip_video:
+                log.info("MP4 Prepare: tmp_downloads >2GB (%dMB), skipping video", tmp_size//1048576)
+            video_ok = False
+            if durl_video_url and not skip_video:
+                log.info("MP4 Prepare: downloading video for %s...", song_id)
+                v_resp = bili_session.get(durl_video_url, timeout=(10, 45), stream=True)
+                if v_resp.status_code in (200, 206):
+                    total = int(v_resp.headers.get("Content-Length") or 0)
+                    if total and total > 120 * 1024 * 1024:
+                        log.info("MP4 Prepare: video too large (%d bytes), skipping", total)
+                    else:
+                        v_tmp = _tempfile.NamedTemporaryFile(suffix=".mp4", delete=False, dir=MP4_TMP_DIR)
+                        downloaded = 0
+                        for chunk in v_resp.iter_content(262144):
+                            if not chunk:
+                                continue
+                            v_tmp.write(chunk)
+                            downloaded += len(chunk)
+                            if downloaded > 120 * 1024 * 1024:
+                                _mp4_tasks[task_id]["status"] = "error"
+                                _mp4_tasks[task_id]["error"] = "视频文件过大，请换一首或下载MP3"
+                                return
+                        v_tmp.close()
+                        video_ok = True
+                        log.info("MP4 Prepare: video downloaded: %d bytes", downloaded)
+                else:
+                    log.info("MP4 Prepare: video %d, will use audio only", v_resp.status_code)
+            if dash_audio_url:
+                log.info("MP4 Prepare: downloading audio for %s...", song_id)
+                a_resp = bili_session.get(dash_audio_url, timeout=(10, 45), stream=True)
+                if a_resp.status_code not in (200, 206):
+                    _mp4_tasks[task_id]["status"] = "error"
+                    _mp4_tasks[task_id]["error"] = "音频下载失败，链接可能已过期"
+                    return
+                a_tmp = _tempfile.NamedTemporaryFile(suffix=".m4a", delete=False, dir=MP4_TMP_DIR)
+                for chunk in a_resp.iter_content(262144):
+                    if chunk:
+                        a_tmp.write(chunk)
+                a_tmp.close()
+            if a_tmp and not v_tmp:
+                import shutil as _shutil
+                final_name = f"{task_id}.mp4"
+                final_path = os.path.join(MP4_TMP_DIR, final_name)
+                _shutil.copyfile(a_tmp.name, final_path)
+                try: os.unlink(a_tmp.name)
+                except: pass
+                _mp4_tasks[task_id]["status"] = "ready"
+                _mp4_tasks[task_id]["path"] = final_path
+                _mp4_tasks[task_id]["is_audio"] = True
+                log.info("MP4 Prepare: audio only ready: %s", final_name)
+                return
+
+            final_name = f"{task_id}.mp4"
+            merged_path = os.path.join(MP4_TMP_DIR, final_name)
+            cmd = []
+            if v_tmp and a_tmp:
+                cmd = ["ffmpeg", "-y", "-i", v_tmp.name, "-i", a_tmp.name, "-c:v", "copy", "-c:a", "copy", "-map", "0:v:0", "-map", "1:a:0", "-movflags", "+faststart", merged_path]
+            elif v_tmp:
+                cmd = ["ffmpeg", "-y", "-i", v_tmp.name, "-c:v", "copy", "-movflags", "+faststart", merged_path]
+            if cmd:
+                log.info("MP4 Prepare: running ffmpeg for %s...", song_id)
+                result = _sp.run(cmd, capture_output=True, timeout=180)
+                if result.returncode == 0 and os.path.exists(merged_path) and os.path.getsize(merged_path) > 1000:
+                    _mp4_tasks[task_id]["status"] = "ready"
+                    _mp4_tasks[task_id]["path"] = merged_path
+                    for f in [v_tmp, a_tmp]:
+                        if f:
+                            try: os.unlink(f.name)
+                            except: pass
+                    return
+                else:
+                    if a_tmp and os.path.exists(a_tmp.name) and os.path.getsize(a_tmp.name) > 1000:
+                        import shutil as _shutil
+                        _shutil.copyfile(a_tmp.name, merged_path)
+                        _mp4_tasks[task_id]["status"] = "ready"
+                        _mp4_tasks[task_id]["path"] = merged_path
+                        _mp4_tasks[task_id]["is_audio"] = True
+                        for f in [v_tmp, a_tmp]:
+                            if f:
+                                try: os.unlink(f.name)
+                                except: pass
+                        return
+            _mp4_tasks[task_id]["status"] = "error"
+            _mp4_tasks[task_id]["error"] = "视频合成失败，请重试"
+        except Exception as e:
+            log.error("MP4 Prepare error: %s", e)
+            _mp4_tasks[task_id]["status"] = "error"
+            _mp4_tasks[task_id]["error"] = str(e)
+        finally:
+            # 清理临时文件（视频/音频原始流）
+            for f in [v_tmp, a_tmp]:
+                if f:
+                    try: os.unlink(f.name)
+                    except: pass
+            # 递减并发计数
+            with _PREPARE_LOCK:
+                _PREPARE_ACTIVE -= 1
+            # 如果仍然preparing（超时），标记为error
+            if _mp4_tasks.get(task_id, {}).get("status") == "preparing":
+                _mp4_tasks[task_id]["status"] = "error"
+                _mp4_tasks[task_id]["error"] = "视频下载超时，请重试"
+                try:
+                    if merged_path and os.path.exists(merged_path):
+                        os.unlink(merged_path)
+                except: pass
+
+    t = threading.Thread(target=_bg_prepare, daemon=True)
+    t.start()
+    return jsonify({"task_id": task_id, "status": "preparing"})
+
+
+@bp.route("/api/download/status")
+def api_download_status():
+    """MP4异步下载第二步：查询任务状态"""
+    user_id = _get_user_id_from_request()
+    if not user_id:
+        return jsonify({"error": "请先登录"}), 401
+    task_id = request.args.get("task_id")
+    if not task_id or task_id not in _mp4_tasks:
+        return jsonify({"error": "无效的任务ID"}), 404
+    task = _mp4_tasks[task_id]
+    result = {"status": task["status"]}
+    if task["status"] == "error":
+        result["error"] = task.get("error", "未知错误")
+    if task["status"] == "ready":
+        result["is_audio"] = task.get("is_audio", False)
+        result["file_token"] = task.get("file_token", "")
+    return jsonify(result)
+
+
+@bp.route("/api/download/file")
+def api_download_file():
+    """MP4异步下载第三步：鉴权后由Nginx X-Accel-Redirect零拷贝发送文件"""
+    user_id = _get_user_id_from_request()
+    from urllib.parse import quote as _urlquote
+    task_id = request.args.get("task_id")
+    if not task_id or task_id not in _mp4_tasks:
+        return jsonify({"error": "无效的任务ID"}), 404
+    task = _mp4_tasks[task_id]
+    file_token = request.args.get("file_token", "")
+    if str(user_id) != str(task.get("user_id")) and file_token != task.get("file_token", ""):
+        return jsonify({"error": "无权下载该文件"}), 403
+    if task["status"] != "ready":
+        return jsonify({"error": "文件尚未准备完成"}), 400
+    file_path = task.get("path")
+    if not file_path or not os.path.exists(file_path):
+        return jsonify({"error": "文件已过期，请重新下载"}), 404
+    is_audio = task.get("is_audio", False)
+    safe_title = (task.get("title") or "download").replace(" ", "_")[:50]
+    if is_audio:
+        ext = "m4a"
+        mime = "audio/mp4"
+    else:
+        ext = "mp4"
+        mime = "video/mp4"
+    encoded_title = _urlquote(safe_title, safe="!#$&+-.^_`|~")
+    # Nginx X-Accel-Redirect: Flask只做鉴权，Nginx用sendfile零拷贝发送文件
+    # Nginx location /protected_downloads/ alias到 tmp_downloads/
+    filename = os.path.basename(file_path)
+    response = Response("")
+    response.headers["X-Accel-Redirect"] = f"/protected_downloads/{filename}"
+    response.headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{encoded_title}.{ext}"
+    response.headers["Content-Type"] = mime
+    # 延迟清理：90秒后删文件+task（Nginx此时已发送完毕，断线重试也来得及）
+    _schedule_cleanup(file_path, task_id, delay=90)
+    return response
+
+
+# ===== 批量下载API =====
+@bp.route("/api/batch-download")
+def api_batch_download():
+    """批量下载：支持格式选择(mp3/mp4/both)，song_ids用逗号分隔"""
+    rate_err = _check_rate_limit()
+    if rate_err: return rate_err
+    user_id = _get_user_id_from_request()
+    if not user_id:
+        return jsonify({"error": "请先登录", "require_login": True}), 401
+
+    song_ids = request.args.get("song_ids", "")
+    dl_type = request.args.get("type", "mp3")  # mp3, mp4, both
+
+    if not song_ids:
+        return jsonify({"error": "请选择歌曲"}), 400
+
+    ids = song_ids.split(",")
+    results = []
+    from sources.bilibili import get_bilibili_audio, get_bilibili_video
+
+    for sid in ids:
+        sid = sid.strip()
+        if not sid:
+            continue
+        try:
+            info = {"id": sid}
+            if dl_type in ("mp3", "both"):
+                audio_url = get_bilibili_audio(sid)
+                if audio_url:
+                    info["mp3"] = audio_url
+            if dl_type in ("mp4", "both"):
+                video_data = get_bilibili_video(sid, want_both=True)
+                if video_data:
+                    info["mp4"] = video_data.get("durl_video", "") or video_data.get("dash_video", "")
+            if info.get("mp3") or info.get("mp4"):
+                results.append(info)
+        except Exception as e:
+            results.append({"id": sid, "error": str(e)})
+
+    return jsonify({"results": results, "count": len(results)})

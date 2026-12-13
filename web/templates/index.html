@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0a0a0a">
+  <title>音乐聚合播放器</title>
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/css/style.css">
+  <script src="/static/js/qrcode.min.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function() {
+        navigator.serviceWorker.register('/static/sw.js').catch(function() {});
+      });
+    }
+  </script>
+</head>
+<body>
+  <div class="app-layout">
+    <!-- 左栏 -->
+    <div class="sidebar">
+      <div class="logo">♪ 音乐聚合</div>
+      <div class="search-section">
+        <input class="search-box" id="searchBox" type="text" placeholder="搜索歌曲、歌手..." />
+        <div class="search-hint">按 Enter 搜索</div>
+
+      </div>
+      <!-- 用户信息 -->
+      <div class="user-section">
+        <div class="user-info" id="userInfo" style="display:none;">
+          <div class="user-avatar" id="userAvatar"><span class="avatar-crown" id="avatarCrown" style="display:none;">👑</span>U</div>
+          <div class="user-name" id="userName">用户</div>
+          <button class="btn-logout" id="btnLogout">退出</button>
+        </div>
+        <div id="quotaDisplay" style="display:none;padding:6px 10px;margin-top:4px;background:rgba(255,193,7,0.08);border-radius:6px;font-size:0.72rem;color:#ffd166;text-align:center;line-height:1.4;"></div>
+        <button class="btn-login" id="btnLogin" style="width:100%;">登录账号</button>
+      </div>
+      <!-- 快捷入口 -->
+      <div class="quick-links">
+        <div class="quick-link active" data-view="search" onclick="switchView('search')">
+          <span class="icon">🔍</span>
+          <span>搜索结果</span>
+        </div>
+        <div class="quick-link" data-view="favorites" onclick="switchView('favorites')">
+          <span class="icon">❤️</span>
+          <span>我的收藏</span>
+        </div>
+        <div class="quick-link" data-view="charts" onclick="switchView('charts')">
+          <span class="icon">🏆</span>
+          <span>播放排行</span>
+        </div>
+
+      </div>
+      <div class="theme-toggle" onclick="toggleTheme()" id="themeToggle">
+        <span>🌙</span><span>深色模式</span>
+      </div>
+      <!-- 播放器（左右滑动切换）-->
+      <div class="player-capsule">
+        <div class="player-panels" id="playerPanels">
+          <!-- 面板1：播放控制 -->
+          <div class="player-panel active" id="playerPanel">
+            <div class="now-playing">
+              <img class="now-cover" id="nowCover" src="" alt="" style="display:none;" />
+              <div class="eq-bars stopped" id="eqBars">
+                <div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div>
+              </div>
+              <div class="now-info">
+                <div class="now-title" id="nowTitle">未播放</div>
+                <div class="now-artist" id="nowArtist">—</div>
+              </div>
+            </div>
+            <div class="progress-section">
+              <input class="progress-bar" type="range" id="progressBar" min="0" max="100" value="0" />
+              <div class="time-display">
+                <span id="currentTime">0:00</span>
+                <span id="duration">0:00</span>
+              </div>
+            </div>
+            <div class="controls-row">
+              <button class="ctrl-btn" id="btnPrev" title="上一首">⏮</button>
+              <button class="btn-play" id="btnPlay" title="播放/暂停">▶</button>
+              <button class="ctrl-btn" id="btnNext" title="下一首">⏭</button>
+              <button class="ctrl-btn" id="btnMode" title="播放模式">🔀</button>
+            </div>
+            <div class="volume-row">
+              <span class="icon">🔊</span>
+              <input class="volume-slider" type="range" id="volumeSlider" min="0" max="100" value="80" />
+            </div>
+          </div>
+          <!-- 面板2：音乐可视化 -->
+          <div class="player-panel" id="vizPanel">
+            <div class="now-playing">
+              <img class="now-cover" id="vizCover" src="" alt="" style="display:none;" />
+              <div class="eq-bars stopped" id="vizEqBars">
+                <div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div>
+              </div>
+              <div class="now-info">
+                <div class="now-title" id="vizTitle">未播放</div>
+                <div class="now-artist" id="vizArtist">—</div>
+              </div>
+            </div>
+            <div class="progress-section">
+              <input class="progress-bar" type="range" id="vizProgressBar" min="0" max="100" value="0" />
+              <div class="time-display">
+                <span id="vizCurrentTime">0:00</span>
+                <span id="vizDuration">0:00</span>
+              </div>
+            </div>
+            <canvas class="viz-canvas" id="vizCanvas"></canvas>
+          </div>
+        </div>
+        <!-- 左右切换指示 -->
+        <div class="panel-switcher">
+          <span class="panel-arrow" id="arrowLeft" onclick="switchPlayerPanel((currentPlayerPanel+1)%2)">◀</span>
+          <span class="panel-dot active" id="dot0" onclick="switchPlayerPanel(0)"></span>
+          <span class="panel-dot" id="dot1" onclick="switchPlayerPanel(1)"></span>
+          <span class="panel-arrow" id="arrowRight" onclick="switchPlayerPanel((currentPlayerPanel+1)%2)">▶</span>
+        </div>
+      </div>
+    </div>
+    <!-- 右栏 -->
+    <div class="main-content">
+      <div class="main-content-inner">
+      <div class="section-title">
+        <span class="icon">🎵</span>
+        <span id="sectionTitle">搜索结果</span>
+        <button id="multiSelectToggle" onclick="toggleMultiSelect()" style="margin-left:auto;padding:4px 12px;background:var(--input-bg);border:1px solid var(--border);border-radius:6px;color:var(--fg);cursor:pointer;font-size:0.78rem;white-space:nowrap;">
+          <span id="multiSelectIcon">☐</span> <span id="multiSelectLabel">多选下载</span>
+        </button>
+      </div>
+      <div class="song-list" id="songList">
+        <div class="empty-state">
+          <span class="icon">🎧</span>
+          <p>输入关键词开始搜索</p>
+        </div>
+      </div>
+      <!-- 播放队列 -->
+      <div class="queue-panel" id="queuePanel">
+        <div class="queue-header">
+          <span>🎵 接下来播放</span>
+          <span style="cursor:pointer;" onclick="document.getElementById('queuePanel').classList.remove('open')">✕</span>
+        </div>
+        <div id="queueList"></div>
+      </div>
+      </div>
+      <!-- 免责声明 -->
+      <div class="disclaimer">
+        <div class="disclaimer-text">
+          <strong>免责声明：</strong>
+          1. 本站为音乐聚合搜索工具，不提供任何音乐文件的存储、上传或下载服务；
+          2. 所有搜索结果均来自哔哩哔哩等第三方平台，版权归原权利人所有；
+          3. 用户通过本站获取的任何内容仅供个人学习研究使用，不得用于商业用途或传播；
+          4. 用户应遵守《中华人民共和国著作权法》及相关法律法规，因用户不当使用产生的法律责任由用户自行承担；
+          5. 如权利人认为本站内容侵犯其合法权益，请联系管理员删除相关链接。
+        </div>
+      </div>
+    </div>
+  <!-- 登录/注册模态框 -->
+  <div class="modal-overlay" id="authModal">
+    <div class="modal">
+      <div class="modal-title" id="authTitle">登录</div>
+      <div class="form-group">
+        <label>邮箱</label>
+        <input type="email" id="authEmail" placeholder="请输入邮箱" />
+      </div>
+      <div class="form-group">
+        <label>密码</label>
+        <input type="password" id="authPassword" placeholder="请输入密码" />
+      </div>
+      <div class="form-group" id="confirmGroup" style="display:none;">
+        <label>确认密码</label>
+        <input type="password" id="authConfirm" placeholder="请再次输入密码" />
+      </div>
+      <div class="form-group" id="captchaGroup">
+        <label>图形验证码</label>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <canvas id="captchaCanvas" width="120" height="40" style="border-radius:6px;cursor:pointer;border:1px solid #2a2a2a;" title="点击刷新"></canvas>
+          <input type="text" id="authCaptcha" placeholder="输入文字" style="flex:1;" />
+        </div>
+      </div>
+      <div class="auth-error" id="authError"></div>
+      <div class="modal-actions">
+        <button class="modal-btn secondary" id="btnAuthCancel">取消</button>
+        <button class="modal-btn primary" id="btnAuthSubmit">登录</button>
+      </div>
+      <div class="switch-auth" id="switchAuth">没有账号？去注册</div>
+    </div>
+  </div>
+  <!-- 通知 -->
+  <div class="toast" id="toast"></div>
+  <audio id="audio" preload="auto" playsinline></audio>
+  <script src="/static/js/app.v8.js"></script>
+</body>
+</html>
+
