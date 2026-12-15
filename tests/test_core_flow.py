@@ -177,6 +177,24 @@ def test_download_requires_login(client):
     assert r.status_code == 401
 
 
+# ===== 路径冻结适配 + 能力标志 =====
+def test_paths_base_dir_exists():
+    from core import paths
+    assert os.path.isdir(paths.base_dir())
+    assert os.path.isdir(paths.data_dir())  # 自动创建平台可写目录
+
+
+def test_capabilities_default_allows_downloads(client):
+    r = client.get("/api/capabilities")
+    assert r.status_code == 200
+    assert r.get_json()["downloads"] is True
+
+
+def test_capabilities_env_runtime(client, monkeypatch):
+    monkeypatch.setenv("MUSIC_CLIENT_MODE", "1")
+    assert client.get("/api/capabilities").get_json()["downloads"] is False
+
+
 # ===== 数据库层免费化 =====
 def test_verify_password_legacy_sha256():
     """旧SHA256哈希用户登录不因缺import而NameError"""

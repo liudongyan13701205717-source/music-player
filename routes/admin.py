@@ -6,11 +6,11 @@ import logging
 from flask import Blueprint, jsonify, request
 
 from core.database import get_db, delete_user_by_email, get_stats
+from core import paths
 from routes.common import log, _check_admin, _check_rate_limit
 from routes.search import _SEARCH_STATS, _SEARCH_STATS_LOCK
 
 bp = Blueprint("admin", __name__)
-project_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 # ===== 管理后台 =====
@@ -220,7 +220,7 @@ def api_downloads_public():
         conn.close()
 
 # ===== 软件图标/安装包上传 =====
-ICON_UPLOAD_DIR = os.path.join(project_dir, "static", "icons")
+ICON_UPLOAD_DIR = os.path.join(paths.public_static_dir(), "icons")
 os.makedirs(ICON_UPLOAD_DIR, exist_ok=True)
 ALLOWED_ICON_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'ico'}
 
@@ -270,7 +270,7 @@ def api_admin_upload_icon():
 
 # ===== 软件文件直传上传 =====
 ALLOWED_EXTENSIONS = {'exe', 'dmg', 'apk', 'deb', 'rpm', 'zip', 'rar', '7z', 'tar.gz', 'appimage', 'app', 'tar', 'pkg', 'msi', 'sitx', 'run', 'bin', 'gz'}
-UPLOAD_DIR = os.path.join(project_dir, "static", "downloads")
+UPLOAD_DIR = os.path.join(paths.public_static_dir(), "downloads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 def _allowed_file(filename):

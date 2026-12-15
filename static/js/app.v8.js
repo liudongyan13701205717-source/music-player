@@ -29,6 +29,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
     audio.buffered = audio.buffered || { length: 0, start: function() {}, end: function() {} };
     const eqBars = document.getElementById('eqBars');
     let captchaText = '';
+    let _downloadsEnabled = true;  // 由 /api/capabilities 决定（客户端打包版无下载组件）
 
     // ===== 鍚庡彴鎾斁淇濇寔锛圥akePlus/Tauri鎵撳寘搴旂敤鍒囧埌鍚庡彴鏃堕槻姝㈤煶棰戞殏鍋滐級 =====
     (function initBackgroundPlay() {
@@ -430,18 +431,20 @@ window.__APP_VERSION = "20260606-commercial-polish";
           playSong(song);
         };
         actions.appendChild(playBtn);
-        const dlMP3Btn = document.createElement('button');
-        dlMP3Btn.className = 'action-btn';
-        dlMP3Btn.textContent = 'MP3';
-        dlMP3Btn.onclick = () => downloadSong(song, 'mp3');
-        dlMP3Btn.style.display = state.multiSelectMode ? 'none' : '';
-        actions.appendChild(dlMP3Btn);
-        const dlMP4Btn = document.createElement('button');
-        dlMP4Btn.className = 'action-btn';
-        dlMP4Btn.textContent = 'MP4';
-        dlMP4Btn.style.display = state.multiSelectMode ? 'none' : '';
-        dlMP4Btn.onclick = () => downloadSong(song, 'mp4');
-        actions.appendChild(dlMP4Btn);
+        if (_downloadsEnabled) {
+          const dlMP3Btn = document.createElement('button');
+          dlMP3Btn.className = 'action-btn';
+          dlMP3Btn.textContent = 'MP3';
+          dlMP3Btn.onclick = () => downloadSong(song, 'mp3');
+          dlMP3Btn.style.display = state.multiSelectMode ? 'none' : '';
+          actions.appendChild(dlMP3Btn);
+          const dlMP4Btn = document.createElement('button');
+          dlMP4Btn.className = 'action-btn';
+          dlMP4Btn.textContent = 'MP4';
+          dlMP4Btn.style.display = state.multiSelectMode ? 'none' : '';
+          dlMP4Btn.onclick = () => downloadSong(song, 'mp4');
+          actions.appendChild(dlMP4Btn);
+        }
         const favBtn = document.createElement('button');
         favBtn.className = 'action-btn';
         const isFav = song.favorited;
@@ -874,6 +877,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
 
     // ===== 澶氶€変笅杞斤紙璺ㄨ鍥句繚鐣欙級 =====
     function toggleMultiSelect() {
+      if (!_downloadsEnabled) { showToast('当前版本不支持下载功能'); return; }
       state.multiSelectMode = !state.multiSelectMode;
       var btn = document.getElementById('multiSelectToggle');
       var label = document.getElementById('multiSelectLabel');
@@ -1312,6 +1316,16 @@ window.__APP_VERSION = "20260606-commercial-polish";
 
     // ===== 涓嬭浇 =====
     checkAuth();
+    // 能力标志：客户端版隐藏下载入口
+    try {
+      fetch(API + '/capabilities').then(r => r.json()).then(c => {
+        if (c && c.downloads === false) {
+          _downloadsEnabled = false;
+          var mb = document.getElementById('multiSelectToggle');
+          if (mb) mb.style.display = 'none';
+        }
+      }).catch(() => {});
+    } catch(e) {}
     // 鍔犺浇鎸佷箙鍖栫殑澶氶€夌姸鎬?
     try { loadMultiSelectSongs(); } catch(e) {}
     try {

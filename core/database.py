@@ -7,10 +7,10 @@ import datetime
 import secrets
 import bcrypt
 
+from core.paths import db_path as _default_db_path
+
 # 数据库路径支持环境变量覆盖（测试/多实例用），默认 data/favorites.db
-DB_PATH = os.environ.get("MUSIC_DB_PATH") or os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "favorites.db"
-)
+DB_PATH = _default_db_path()
 
 def get_db():
     conn = sqlite3.connect(DB_PATH, timeout=10)

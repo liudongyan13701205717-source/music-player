@@ -9,10 +9,10 @@ import logging
 from flask import Blueprint, jsonify, request, Response, send_file as flask_send_file
 
 from core.helpers import log, _mark_song_unplayable
+from core import paths
 from routes.common import _check_rate_limit, _get_user_id_from_request
 
 bp = Blueprint("downloads", __name__)
-project_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 # ===== 下载端点 =====
@@ -121,7 +121,7 @@ _PREPARE_MAX = 2       # 最多同时2个prepare线程
 _PREPARE_LOCK = threading.Lock()
 
 # 临时文件目录——Nginx需要alias到这里
-MP4_TMP_DIR = os.path.join(project_dir, "tmp_downloads")
+MP4_TMP_DIR = os.path.join(paths.data_dir(), "tmp_downloads")
 os.makedirs(MP4_TMP_DIR, exist_ok=True)
 
 def _schedule_cleanup(file_path, task_id, delay=90):

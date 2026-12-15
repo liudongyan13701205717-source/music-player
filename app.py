@@ -9,7 +9,8 @@ import logging
 
 # 日志配置：控制台 + 文件落盘（10MB×7滚动，journald丢失日志时仍有文件可查）
 from logging.handlers import RotatingFileHandler
-_log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
+from core import paths
+_log_dir = os.path.join(paths.data_dir(), "logs")
 os.makedirs(_log_dir, exist_ok=True)
 logging.basicConfig(
     level=logging.INFO,

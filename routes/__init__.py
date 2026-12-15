@@ -13,12 +13,14 @@ sys.path.insert(0, project_dir)
 
 from flask import Flask
 
-from core.database import init_db
+from core import paths
+from core.database import init_db, DB_PATH as _DB_PATH
 from routes import common  # noqa: F401 确保共享状态初始化
 
 
 def create_app():
-    app = Flask(__name__, template_folder=os.path.join(project_dir, 'web', 'templates'))
+    app = Flask(__name__, template_folder=paths.template_dir(),
+                static_folder=paths.public_static_dir())
 
     # === 安全: 隐藏服务器指纹 ===
     app.config['SECRET_KEY'] = secrets.token_hex(32)
@@ -43,10 +45,9 @@ def create_app():
     # ── 启动时备份数据库（保留最近5个） ──
     _backup_dir = os.path.join(os.path.expanduser("~"), "music_player_secure_data")
     os.makedirs(_backup_dir, exist_ok=True)
-    _db_path = os.path.join(project_dir, "data", "favorites.db")
     _backup_path = os.path.join(_backup_dir, f"favorites_{_dt.datetime.now().strftime('%Y%m%d_%H%M%S')}.db")
     try:
-        shutil.copy2(_db_path, _backup_path)
+        shutil.copy2(_DB_PATH, _backup_path)
         _backups = sorted([f for f in os.listdir(_backup_dir) if f.endswith('.db')])
         while len(_backups) > 5:
             os.remove(os.path.join(_backup_dir, _backups.pop(0)))

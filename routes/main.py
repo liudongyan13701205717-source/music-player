@@ -7,10 +7,18 @@ import logging
 from flask import Blueprint, jsonify, request, Response, make_response, render_template, send_file as flask_send_file
 
 from core.helpers import _is_safe_url, _get_img_session, _IMAGE_PROXY_USER_AGENTS, _BILI_CDN_HOSTS
+from core import paths
 
 bp = Blueprint("main", __name__)
 log = logging.getLogger(__name__)
-project_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+project_dir = paths.base_dir()
+
+
+@bp.route("/api/capabilities")
+def api_capabilities():
+    """客户端能力标志：打包版（MUSIC_CLIENT_MODE=1）不支持MP3/MP4下载（无ffmpeg/yt_dlp）"""
+    downloads = os.environ.get("MUSIC_CLIENT_MODE", "") != "1"
+    return jsonify({"downloads": downloads})
 
 
 # ===== 首页 =====
@@ -51,7 +59,7 @@ def api_image_proxy():
 
         # 缓存（7天有效期，封面图几乎不变）
         cache_key = hashlib.sha256(img_url.encode()).hexdigest()[:32]
-        cache_dir = os.path.join(project_dir, "data", "image_cache")
+        cache_dir = os.path.join(paths.data_dir(), "data", "image_cache")
         os.makedirs(cache_dir, exist_ok=True)
         cache_path = os.path.join(cache_dir, cache_key)
 
