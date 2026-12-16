@@ -392,8 +392,10 @@ def record_play(song_id, title="", artist="", cover_url="", user_id=None):
     try:
         conn = get_db()
         uid = str(user_id) if user_id else "default"
-        conn.execute("INSERT INTO play_stats (song_id, title, artist, cover_url, user_id) VALUES (?,?,?,?,?)",
-            (song_id, title, artist, cover_url, uid))
+        # 毫秒级时间戳：同秒内多次播放的先后顺序也可区分（CURRENT_TIMESTAMP只有秒级）
+        played_at = datetime.datetime.now().isoformat(sep=" ", timespec="milliseconds")
+        conn.execute("INSERT INTO play_stats (song_id, title, artist, cover_url, user_id, played_at) VALUES (?,?,?,?,?,?)",
+            (song_id, title, artist, cover_url, uid, played_at))
         conn.commit()
         conn.close()
     except:

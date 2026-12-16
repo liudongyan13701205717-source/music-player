@@ -166,12 +166,6 @@ def test_anonymous_play_url_allowed(client):
     assert r.get_json()["url"] == song["play_url"]
 
 
-def test_top_charts_anonymous_allowed(client):
-    r = client.get("/api/top-charts")
-    assert r.status_code == 200
-    assert isinstance(r.get_json()["songs"], list)
-
-
 def test_download_requires_login(client):
     r = client.get("/api/download?platform=bilibili&song_id=BV1x&type=mp3")
     assert r.status_code == 401
@@ -242,6 +236,42 @@ def test_download_page_assets_consistent(client):
     for name in ASSETS:
         assert name in html, f"下载页缺少 {name} 的直链"
     assert "添加到主屏幕" in html  # iOS PWA 局域网引导
+
+
+# ===== 我的音乐（个人统计，替代全站排行） =====
+def test_top_charts_removed(client):
+    r = client.get("/api/top-charts")
+    assert r.status_code == 404
+
+
+def test_my_music_top_and_recent(client):
+    from core.database import record_play
+    _, _, token = _new_user(client)
+    uid = str(_my_uid(token))
+    # A 播3次，C 播2次，B 播1次；最后一次播的是A
+    record_play("bilibili_BVA1", "歌曲A", "歌手甲", "", user_id=uid)
+    record_play("bilibili_BVC1", "歌曲C", "歌手丙", "", user_id=uid)
+    record_play("bilibili_BVA1", "歌曲A", "歌手甲", "", user_id=uid)
+    record_play("bilibili_BVB1", "歌曲B", "歌手乙", "", user_id=uid)
+    record_play("bilibili_BVA1", "歌曲A", "歌手甲", "", user_id=uid)
+    r = client.get("/api/my/music", headers=_auth(token))
+    assert r.status_code == 200
+    d = r.get_json()
+    assert [s["id"] for s in d["top"]][:2] == ["bilibili_BVA1", "bilibili_BVC1"]  # 3次>2次>1次
+    assert d["top"][0]["plays"] == 3
+    assert d["top"][0]["rank"] == 1
+    assert d["recent"][0]["id"] == "bilibili_BVA1"  # 最近一次是A
+    assert d["recent"][0]["last_played"]
+
+
+def _my_uid(token):
+    from core.database import get_db
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT user_id FROM sessions WHERE token=?", (token,)).fetchone()
+        return row[0]
+    finally:
+        conn.close()
 
 
 # ===== 数据库层免费化 =====

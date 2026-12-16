@@ -55,9 +55,7 @@ def create_app():
         pass
 
     # ── 启动后台任务（每worker一次） ──
-    from routes.search import start_prewarm_thread
     from routes.downloads import start_cleanup_thread
-    start_prewarm_thread()
     start_cleanup_thread()
 
     return app
