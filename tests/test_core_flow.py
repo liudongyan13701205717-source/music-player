@@ -233,6 +233,17 @@ def test_get_db_creates_parent_dirs(monkeypatch):
         importlib.reload(cd)  # 恢复默认DB_PATH
 
 
+# ===== 下载页稳定直链一致性 =====
+def test_download_page_assets_consistent(client):
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+    from release_assets import ASSETS
+    html = client.get("/download").get_data(as_text=True)
+    for name in ASSETS:
+        assert name in html, f"下载页缺少 {name} 的直链"
+    assert "添加到主屏幕" in html  # iOS PWA 局域网引导
+
+
 # ===== 数据库层免费化 =====
 def test_verify_password_legacy_sha256():
     """旧SHA256哈希用户登录不因缺import而NameError"""

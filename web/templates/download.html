@@ -57,6 +57,46 @@ body{background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSyst
   <a href="/" class="back-link">← 返回播放器</a>
 </div>
 <div class="container">
+  <div style="font-size:1.15rem;font-weight:700;margin:6px 0 14px">📦 官方客户端（本地完整版，双击即用）</div>
+  <div class="download-grid" id="officialGrid">
+    <div class="download-card">
+      <div class="card-header"><div class="card-icon win"><svg width="48" height="48" viewBox="0 0 48 48"><rect x="4" y="4" width="18" height="18" rx="3" fill="#0078d4"/><rect x="26" y="4" width="18" height="18" rx="3" fill="#0078d4"/><rect x="4" y="26" width="18" height="18" rx="3" fill="#0078d4"/><rect x="26" y="26" width="18" height="18" rx="3" fill="#0078d4"/></svg></div>
+      <div class="card-info"><div class="card-name">Windows 64位</div><div class="card-platform">Windows 10/11 x64</div><div class="card-desc">解压后运行 MusicAggregator.exe，自动打开浏览器使用。数据保存在本机。</div></div></div>
+      <div class="card-download"><a href="https://github.com/liudongyan13701205717-source/music-player/releases/latest/download/MusicAggregator-windows-x64.zip">下载 MusicAggregator-windows-x64.zip</a></div>
+    </div>
+    <div class="download-card">
+      <div class="card-header"><div class="card-icon macos"><svg width="48" height="48" viewBox="0 0 48 48"><circle cx="24" cy="20" r="4" fill="#a2aaad"/><path d="M20 26c-2 3-5 5-8 5-1 0-1-1 0-2 2-2 3-5 3-8 0-3 1-6 4-8 1-1 2 0 2 1 0 4-2 7-1 12z" fill="#a2aaad"/><path d="M28 26c2 3 5 5 8 5 1 0 1-1 0-2-2-2-3-5-3-8 0-3-1-6-4-8-1-1-2 0-2 1 0 4 2 7 1 12z" fill="#a2aaad"/></svg></div>
+      <div class="card-info"><div class="card-name">macOS (Intel)</div><div class="card-platform">macOS 12+ x64</div><div class="card-desc">解压后将 MusicAggregator.app 拖入"应用程序"，首次打开需右键→打开。</div></div></div>
+      <div class="card-download"><a href="https://github.com/liudongyan13701205717-source/music-player/releases/latest/download/MusicAggregator-macos-x64.zip">下载 MusicAggregator-macos-x64.zip</a></div>
+    </div>
+    <div class="download-card">
+      <div class="card-header"><div class="card-icon macos"><svg width="48" height="48" viewBox="0 0 48 48"><circle cx="24" cy="20" r="4" fill="#a2aaad"/><path d="M20 26c-2 3-5 5-8 5-1 0-1-1 0-2 2-2 3-5 3-8 0-3 1-6 4-8 1-1 2 0 2 1 0 4-2 7-1 12z" fill="#a2aaad"/><path d="M28 26c2 3 5 5 8 5 1 0 1-1 0-2-2-2-3-5-3-8 0-3-1-6-4-8-1-1-2 0-2 1 0 4 2 7 1 12z" fill="#a2aaad"/></svg></div>
+      <div class="card-info"><div class="card-name">macOS (Apple Silicon)</div><div class="card-platform">M1/M2/M3/M4</div><div class="card-desc">解压后将 MusicAggregator.app 拖入"应用程序"，首次打开需右键→打开。</div></div></div>
+      <div class="card-download"><a href="https://github.com/liudongyan13701205717-source/music-player/releases/latest/download/MusicAggregator-macos-arm64.zip">下载 MusicAggregator-macos-arm64.zip</a></div>
+    </div>
+    <div class="download-card">
+      <div class="card-header"><div class="card-icon linux"><svg width="48" height="48" viewBox="0 0 48 48"><ellipse cx="24" cy="16" rx="4" ry="5" fill="#e8a100"/><circle cx="24" cy="24" r="8" fill="#e8a100"/><rect x="12" y="30" width="24" height="10" rx="3" fill="#e8a100"/><rect x="18" y="8" width="3" height="8" rx="1.5" fill="#e8a100"/><rect x="27" y="8" width="3" height="8" rx="1.5" fill="#e8a100"/></svg></div>
+      <div class="card-info"><div class="card-name">Linux AppImage</div><div class="card-platform">x64 通用</div><div class="card-desc">chmod +x 后直接运行。数据保存在 ~/.local/share/MusicAggregator。</div></div></div>
+      <div class="card-download"><a href="https://github.com/liudongyan13701205717-source/music-player/releases/latest/download/MusicAggregator-linux-x64.AppImage">下载 MusicAggregator-linux-x64.AppImage</a></div>
+    </div>
+    <div class="download-card">
+      <div class="card-header"><div class="card-icon linux"><svg width="48" height="48" viewBox="0 0 48 48"><ellipse cx="24" cy="16" rx="4" ry="5" fill="#e8a100"/><circle cx="24" cy="24" r="8" fill="#e8a100"/><rect x="12" y="30" width="24" height="10" rx="3" fill="#e8a100"/><rect x="18" y="8" width="3" height="8" rx="1.5" fill="#e8a100"/><rect x="27" y="8" width="3" height="8" rx="1.5" fill="#e8a100"/></svg></div>
+      <div class="card-info"><div class="card-name">Linux deb</div><div class="card-platform">Debian / Ubuntu x64</div><div class="card-desc">sudo dpkg -i 安装，命令行 musicaggregator 启动。</div></div></div>
+      <div class="card-download"><a href="https://github.com/liudongyan13701205717-source/music-player/releases/latest/download/MusicAggregator-linux-x64.deb">下载 MusicAggregator-linux-x64.deb</a></div>
+    </div>
+    <div class="download-card">
+      <div class="card-header"><div class="card-icon android"><svg width="48" height="48" viewBox="0 0 48 48"><rect x="10" y="10" width="28" height="26" rx="4" fill="#5cb85c"/><circle cx="18" cy="20" r="2" fill="#fff"/><circle cx="30" cy="20" r="2" fill="#fff"/><rect x="16" y="28" width="16" height="2" rx="1" fill="#fff"/><path d="M14 12l-4-4M34 12l4-4" stroke="#5cb85c" stroke-width="2" stroke-linecap="round"/></svg></div>
+      <div class="card-info"><div class="card-name">Android APK</div><div class="card-platform">Android 8.0+ (arm64)</div><div class="card-desc">内嵌完整服务端，装完即用无需联网服务器。安装时允许"未知来源"。</div></div></div>
+      <div class="card-download"><a href="https://github.com/liudongyan13701205717-source/music-player/releases/latest/download/MusicAggregator-android.apk">下载 MusicAggregator-android.apk</a></div>
+    </div>
+    <div class="download-card">
+      <div class="card-header"><div class="card-icon ios"><svg width="48" height="48" viewBox="0 0 48 48"><rect x="14" y="4" width="20" height="40" rx="5" fill="#555"/><rect x="17" y="9" width="14" height="28" rx="1" fill="#222"/><circle cx="24" cy="42" r="2" fill="#555"/></svg></div>
+      <div class="card-info"><div class="card-name">iPhone / iPad</div><div class="card-platform">iOS 12+（PWA 方式）</div><div class="card-desc">① 电脑上运行桌面版 ② 手机 Safari 打开 http://电脑局域网IP:5050 ③ 点分享按钮 ④ 添加到主屏幕。全程本地局域网，不依赖任何网站。</div></div></div>
+      <div class="card-download"><div style="padding:12px 20px;background:rgba(102,126,234,0.12);border:1px solid rgba(102,126,234,0.3);border-radius:10px;text-align:center;font-size:0.9rem;color:#aab">按左侧步骤"添加到主屏幕"即可</div></div>
+    </div>
+  </div>
+
+  <div style="font-size:1.15rem;font-weight:700;margin:26px 0 14px">🗂 站点资源下载（管理员发布）</div>
   <div class="download-grid" id="downloadGrid">
     <div class="empty-state"><div class="icon">加载中...</div></div>
   </div>
