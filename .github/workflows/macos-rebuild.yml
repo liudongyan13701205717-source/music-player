@@ -1,0 +1,36 @@
+name: macos-rebuild
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  macos-arm64:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt pyinstaller pytest
+      - run: pytest -m "not live"
+      - run: pyinstaller --noconfirm --clean music-desktop.spec
+      - name: Package
+        run: |
+          cd dist
+          if [ -d "MusicAggregator.app" ]; then
+            zip -qry "MusicAggregator-macos-arm64.zip" MusicAggregator.app
+          else
+            cd MusicAggregator && zip -qr "../MusicAggregator-macos-arm64.zip" .
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64-rebuild
+          path: dist/MusicAggregator-macos-arm64.zip
+      - name: Upload to v1.0.0 release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload v1.0.0 dist/MusicAggregator-macos-arm64.zip --clobber --repo liudongyan13701205717-source/music-player
