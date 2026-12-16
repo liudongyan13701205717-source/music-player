@@ -195,6 +195,44 @@ def test_capabilities_env_runtime(client, monkeypatch):
     assert client.get("/api/capabilities").get_json()["downloads"] is False
 
 
+# ===== 桌面客户端 =====
+def test_pick_free_port_skips_occupied():
+    from desktop_main import pick_free_port
+    import socket
+    blocker = socket.socket()
+    blocker.bind(("127.0.0.1", 5050))
+    blocker.listen(1)
+    try:
+        port = pick_free_port()
+        assert port != 5050
+        assert 5051 <= port <= 5059
+    finally:
+        blocker.close()
+
+
+def test_pick_free_port_default():
+    from desktop_main import pick_free_port
+    assert pick_free_port() == 5050
+
+
+def test_get_db_creates_parent_dirs(monkeypatch):
+    """DB路径的多级父目录不存在时，get_db 自动创建（桌面版首次运行场景）"""
+    import importlib
+    import core.database as cd
+    nested = os.path.join(_test_dir, "deep", "nested", "favorites.db")
+    monkeypatch.setenv("MUSIC_DB_PATH", nested)
+    importlib.reload(cd)
+    try:
+        conn = cd.get_db()
+        conn.execute("CREATE TABLE IF NOT EXISTS t(x)")
+        conn.commit()
+        conn.close()
+        assert os.path.exists(nested)
+    finally:
+        monkeypatch.undo()  # 先恢复env再reload，否则DB_PATH固化到嵌套路径污染后续测试
+        importlib.reload(cd)  # 恢复默认DB_PATH
+
+
 # ===== 数据库层免费化 =====
 def test_verify_password_legacy_sha256():
     """旧SHA256哈希用户登录不因缺import而NameError"""
