@@ -93,6 +93,7 @@ jobs:
           cp icon256.png AppDir/usr/share/icons/hicolor/256x256/apps/musicaggregator.png
           ln -sf usr/share/icons/hicolor/256x256/apps/musicaggregator.png AppDir/.DirIcon
           # desktop 文件：Categories 必须含主类别 AudioVideo
+          mkdir -p AppDir/usr/share/applications
           printf '[Desktop Entry]\nType=Application\nName=MusicAggregator\nExec=usr/MusicAggregator\nCategories=AudioVideo;Audio;\nIcon=musicaggregator\n' > AppDir/usr/share/applications/musicaggregator.desktop
           cp AppDir/usr/share/applications/musicaggregator.desktop AppDir/musicaggregator.desktop
           # AppRun：appimagetool 不代创建
