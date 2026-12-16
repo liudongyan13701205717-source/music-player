@@ -29,3 +29,9 @@ conf/
 
 # 异地备份（含用户数据）
 backups_offsite/
+
+# PyInstaller 打包产物
+dist/
+build/
+client_data/
+*.exe

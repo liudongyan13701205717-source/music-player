@@ -11,6 +11,8 @@ from core.paths import db_path as _default_db_path
 
 # 数据库路径支持环境变量覆盖（测试/多实例用），默认 data/favorites.db
 DB_PATH = _default_db_path()
+# 父目录不存在时自动创建（桌面版/安卓首次运行场景）
+os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
 
 def get_db():
     conn = sqlite3.connect(DB_PATH, timeout=10)
