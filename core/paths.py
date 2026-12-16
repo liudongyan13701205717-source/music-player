@@ -59,21 +59,60 @@ def public_static_dir():
 
 
 def mirror_static_resources():
-    """冻结/客户端模式：把包内 static 母本镜像到可写 static（不覆盖已存在的上传文件）。"""
+    """冻结/客户端模式：把包内 static 母本同步到可写 static。
+
+    规则：普通文件/目录与母本精确一致（内容变则覆盖、母本删了则清理——保证客户端
+    升级后 JS/CSS 是新版）；icons/、downloads/ 是用户上传目录，只补缺不覆盖不删除。
+    """
     src = os.path.join(resource_dir(), "static")
     dst = public_static_dir()
     if os.path.abspath(src) == os.path.abspath(dst) or not os.path.isdir(src):
         return
     import shutil
+
+    user_dirs = {"icons", "downloads"}
+
+    def _same(a, b):
+        """内容级比较（filecmp的stat缓存对同秒写入的同尺寸文件会误判相等）"""
+        try:
+            if os.path.getsize(a) != os.path.getsize(b):
+                return False
+            with open(a, "rb") as fa, open(b, "rb") as fb:
+                return fa.read() == fb.read()
+        except OSError:
+            return False
+
+    def is_user(rel):
+        top = rel.split(os.sep)[0] if rel != "." else ""
+        return top in user_dirs
+
     os.makedirs(dst, exist_ok=True)
+    # 1. 母本 → 目标（用户目录只补缺，其余覆盖差异）
     for root, _dirs, files in os.walk(src):
         rel = os.path.relpath(root, src)
         target_root = os.path.join(dst, rel) if rel != "." else dst
         os.makedirs(target_root, exist_ok=True)
         for f in files:
-            target = os.path.join(target_root, f)
-            if not os.path.exists(target):
-                shutil.copy2(os.path.join(root, f), target)
+            s_path = os.path.join(root, f)
+            t_path = os.path.join(target_root, f)
+            if os.path.exists(t_path):
+                if is_user(rel):
+                    continue  # 用户上传：永不覆盖
+                if _same(s_path, t_path):
+                    continue
+            shutil.copy2(s_path, t_path)
+    # 2. 目标 → 清理母本中已不存在的普通文件（用户目录不动）
+    for root, _dirs, files in os.walk(dst):
+        rel = os.path.relpath(root, dst)
+        if is_user(rel):
+            continue
+        for f in files:
+            s_path = os.path.join(src, rel, f) if rel != "." else os.path.join(src, f)
+            if not os.path.exists(s_path):
+                try:
+                    os.unlink(os.path.join(root, f))
+                except OSError:
+                    pass
 
 
 def db_path():

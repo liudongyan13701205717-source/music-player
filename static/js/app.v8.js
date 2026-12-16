@@ -1356,7 +1356,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       var st = document.getElementById('sectionTitle');
       if (st && titleMap[view]) st.textContent = titleMap[view];
       var multiBtn = document.getElementById('multiSelectToggle');
-      if (multiBtn) {
+      if (multiBtn && _downloadsEnabled) {
         multiBtn.style.display = 'flex';
       }
       var songList = document.getElementById('songList');

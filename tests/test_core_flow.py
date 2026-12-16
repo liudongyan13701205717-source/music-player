@@ -274,6 +274,38 @@ def _my_uid(token):
         conn.close()
 
 
+# ===== 静态资源镜像（客户端更新后必须同步） =====
+def test_mirror_syncs_changed_and_extras():
+    """镜像规则：普通文件覆盖更新+清理多余；用户上传目录(icons/downloads)只补不覆盖"""
+    import shutil as _sh
+    root = os.path.join(_test_dir, "mirror")
+    src = os.path.join(root, "src")            # 母本根（内含 static/）
+    dst = os.path.join(root, "dst")            # 可写 static 目录
+    _sh.rmtree(root, ignore_errors=True)
+    os.makedirs(os.path.join(src, "static", "js"))
+    os.makedirs(os.path.join(src, "static", "icons"))
+    os.makedirs(os.path.join(dst, "js"))
+    os.makedirs(os.path.join(dst, "icons"))
+    open(os.path.join(src, "static", "js", "app.js"), "w").write("new")
+    open(os.path.join(src, "static", "icons", "x.png"), "w").write("bundle")
+    open(os.path.join(dst, "js", "app.js"), "w").write("old")
+    open(os.path.join(dst, "js", "stale.js"), "w").write("z")
+    open(os.path.join(dst, "icons", "user.png"), "w").write("user")
+    from core import paths
+    orig_res, orig_pub = paths.resource_dir, paths.public_static_dir
+    paths.resource_dir = lambda: src
+    paths.public_static_dir = lambda: dst
+    try:
+        paths.mirror_static_resources()
+    finally:
+        paths.resource_dir = orig_res
+        paths.public_static_dir = orig_pub
+    assert open(os.path.join(dst, "js", "app.js")).read() == "new"      # 更新覆盖
+    assert not os.path.exists(os.path.join(dst, "js", "stale.js"))      # 旧文件清理
+    assert open(os.path.join(dst, "icons", "user.png")).read() == "user"  # 用户上传不动
+    assert os.path.exists(os.path.join(dst, "icons", "x.png"))          # 母本新文件补入
+
+
 # ===== 数据库层免费化 =====
 def test_verify_password_legacy_sha256():
     """旧SHA256哈希用户登录不因缺import而NameError"""
