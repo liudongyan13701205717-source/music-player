@@ -52,8 +52,8 @@ def api_my_music():
             (str(user_id), limit)).fetchall()
         recent_rows = conn.execute(
             "SELECT song_id, MAX(title) as title, MAX(artist) as artist, MAX(cover_url) as cover_url, "
-            "MAX(played_at) as last_played, COUNT(*) as plays "
-            "FROM play_stats WHERE user_id=? AND title != '' GROUP BY song_id ORDER BY last_played DESC LIMIT ?",
+            "MAX(id) as last_id, MAX(played_at) as last_played, COUNT(*) as plays "
+            "FROM play_stats WHERE user_id=? AND title != '' GROUP BY song_id ORDER BY last_id DESC LIMIT ?",
             (str(user_id), limit)).fetchall()
     finally:
         conn.close()
