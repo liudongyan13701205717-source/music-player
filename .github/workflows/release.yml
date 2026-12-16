@@ -72,9 +72,25 @@ jobs:
         run: |
           mkdir -p AppDir/usr
           cp -r dist/MusicAggregator/* AppDir/usr/
-          # 图标（ImageMagick 渐变底 → 256x256 PNG）
+          # 图标：纯Python生成 256x256 渐变PNG（runner无ImageMagick）
+          python - <<'EOF'
+          import zlib, struct
+          W = H = 256
+          rows = b''
+          for y in range(H):
+              t = y / (H - 1)
+              r = int(0x66 + (0x76 - 0x66) * t)
+              g = int(0x7e + (0x4b - 0x7e) * t)
+              b = int(0xea + (0xa2 - 0xea) * t)
+              rows += b'\x00' + bytes([r, g, b]) * W
+          def chunk(tag, data):
+              c = tag + data
+              return struct.pack('>I', len(data)) + c + struct.pack('>I', zlib.crc32(c))
+          png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', W, H, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(rows, 9)) + chunk(b'IEND', b'')
+          open('icon256.png', 'wb').write(png)
+          EOF
           mkdir -p AppDir/usr/share/icons/hicolor/256x256/apps
-          convert -size 256x256 gradient:'#667eea'-'#764ba2' AppDir/usr/share/icons/hicolor/256x256/apps/musicaggregator.png
+          cp icon256.png AppDir/usr/share/icons/hicolor/256x256/apps/musicaggregator.png
           ln -sf usr/share/icons/hicolor/256x256/apps/musicaggregator.png AppDir/.DirIcon
           # desktop 文件：Categories 必须含主类别 AudioVideo
           printf '[Desktop Entry]\nType=Application\nName=MusicAggregator\nExec=usr/MusicAggregator\nCategories=AudioVideo;Audio;\nIcon=musicaggregator\n' > AppDir/usr/share/applications/musicaggregator.desktop
