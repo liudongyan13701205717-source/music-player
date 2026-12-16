@@ -1,0 +1,4 @@
+# CI 构建时从仓库根复制的服务端源码（不入库）
+*
+!.gitignore
+!server_main.py

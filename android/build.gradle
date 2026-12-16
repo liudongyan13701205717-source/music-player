@@ -1,0 +1,5 @@
+// 顶层构建配置：AGP 8.2.2 + Chaquopy 17.2.0（官方支持范围 AGP 7.3–9.5）
+plugins {
+    id 'com.android.application' version '8.2.2' apply false
+    id 'com.chaquo.python' version '17.2.0' apply false
+}

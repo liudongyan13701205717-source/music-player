@@ -1,0 +1,67 @@
+plugins {
+    id 'com.android.application'
+    id 'com.chaquo.python'
+}
+
+def keystoreProps = new Properties()
+def keystoreFile = rootProject.file('keystore.properties')
+if (keystoreFile.exists()) {
+    keystoreProps.load(new FileInputStream(keystoreFile))
+}
+
+android {
+    namespace 'com.musicaggregator.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.musicaggregator.app'
+        minSdk 26          // ≥Chaquopy要求的24；26起可直接用adaptive icon，无需PNG
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+        ndk {
+            abiFilters 'arm64-v8a', 'x86_64'
+        }
+    }
+
+    if (keystoreFile.exists()) {
+        signingConfigs {
+            release {
+                storeFile rootProject.file('keystore.jks')
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias']
+                keyPassword keystoreProps['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (keystoreFile.exists()) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        checkReleaseBuilds false   // assembleRelease 不被 lintVital 阻断
+    }
+}
+
+chaquopy {
+    defaultConfig {
+        version '3.12'    // 需与构建机 buildPython 主次版本一致（CI 用 ubuntu-24.04 自带 python3.12）
+        pip {
+            // 精简服务端依赖；bcrypt 为 abi3 wheel，Chaquopy 仓库若无则按计划回退 pbkdf2 分支
+            install 'flask'
+            install 'requests'
+            install 'bcrypt'
+        }
+    }
+}
