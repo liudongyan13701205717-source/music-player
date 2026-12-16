@@ -15,10 +15,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, name: windows-x64,   py: '3.12', args: '--console' }
-          - { os: windows-11-arm, name: windows-arm64, py: '3.12', args: '--console', optional: true }
-          - { os: macos-13,       name: macos-x64,     py: '3.12', args: '--windowed' }
-          - { os: macos-14,       name: macos-arm64,   py: '3.12', args: '--windowed' }
+          - { os: windows-latest, name: windows-x64,   py: '3.12' }
+          - { os: windows-11-arm, name: windows-arm64, py: '3.12', optional: true }
+          - { os: macos-13,       name: macos-x64,     py: '3.12' }
+          - { os: macos-14,       name: macos-arm64,   py: '3.12' }
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.optional == true }}
     steps:
@@ -31,7 +31,7 @@ jobs:
         run: pytest -m "not live"
       - name: Build (onedir)
         shell: bash
-        run: pyinstaller --noconfirm --clean ${{ matrix.args }} music-desktop.spec
+        run: pyinstaller --noconfirm --clean music-desktop.spec
       - name: Package
         shell: bash
         run: |
@@ -72,9 +72,16 @@ jobs:
         run: |
           mkdir -p AppDir/usr
           cp -r dist/MusicAggregator/* AppDir/usr/
-          mkdir -p AppDir/usr/share/applications
-          printf '[Desktop Entry]\nType=Application\nName=MusicAggregator\nExec=usr/MusicAggregator\nCategories=Audio;\n' > AppDir/usr/share/applications/musicaggregator.desktop
+          # 图标（ImageMagick 渐变底 → 256x256 PNG）
+          mkdir -p AppDir/usr/share/icons/hicolor/256x256/apps
+          convert -size 256x256 gradient:'#667eea'-'#764ba2' AppDir/usr/share/icons/hicolor/256x256/apps/musicaggregator.png
+          ln -sf usr/share/icons/hicolor/256x256/apps/musicaggregator.png AppDir/.DirIcon
+          # desktop 文件：Categories 必须含主类别 AudioVideo
+          printf '[Desktop Entry]\nType=Application\nName=MusicAggregator\nExec=usr/MusicAggregator\nCategories=AudioVideo;Audio;\nIcon=musicaggregator\n' > AppDir/usr/share/applications/musicaggregator.desktop
           cp AppDir/usr/share/applications/musicaggregator.desktop AppDir/musicaggregator.desktop
+          # AppRun：appimagetool 不代创建
+          printf '#!/bin/sh\nHERE=$(dirname "$(readlink -f "$0")")\nexec "$HERE/usr/MusicAggregator/MusicAggregator" "$@"\n' > AppDir/AppRun
+          chmod +x AppDir/AppRun
           curl -sL -o appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
           chmod +x appimagetool
           ./appimagetool AppDir MusicAggregator-linux-x64.AppImage --appimage-extract-and-run

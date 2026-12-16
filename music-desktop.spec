@@ -11,6 +11,9 @@ _t_dll = os.path.join(sys.base_prefix, "abi3t-compat", "python3t.dll")
 if os.path.exists(_t_dll):
     binaries.append((_t_dll, "."))
 
+# Windows/Linux 用控制台（黑窗口=日志，关窗即退）；macOS 出 .app（无终端）
+_console = sys.platform in ("win32", "linux")
+
 a = Analysis(
     ['desktop_main.py'],
     pathex=[],
@@ -38,7 +41,7 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    console=True,
+    console=_console,
 )
 coll = COLLECT(
     exe,
