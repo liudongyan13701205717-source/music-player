@@ -694,6 +694,19 @@ window.__APP_VERSION = "20260606-commercial-polish";
     document.getElementById('btnNext').addEventListener('click', playNext);
     document.getElementById('btnPrev').addEventListener('click', playPrev);
     document.getElementById('btnMode').addEventListener('click', toggleMode);
+    // 倍速播放
+    var _speeds = [1, 1.25, 1.5, 2, 0.75];
+    var _speedIdx = 0;
+    document.getElementById('btnSpeed').addEventListener('click', function() {
+      _speedIdx = (_speedIdx + 1) % _speeds.length;
+      var v = _speeds[_speedIdx];
+      audio.playbackRate = v;
+      this.textContent = v + 'x';
+      this.title = '倍速播放（当前 ' + v + 'x，点击切换）';
+      showToast('倍速：' + v + 'x');
+    });
+    // 睡眠定时器
+    document.getElementById('btnSleep').addEventListener('click', cycleSleepTimer);
     const progressBar = document.getElementById('progressBar');
     progressBar.addEventListener('input', e => { isSeeking = true; seek(e); });
     progressBar.addEventListener('change', e => { isSeeking = false; seek(e); });
@@ -854,28 +867,79 @@ window.__APP_VERSION = "20260606-commercial-polish";
       });
     }
     // ===== 鍏ㄧ珯鎺掕姒?=====
-    function loadTopCharts() {
-      document.getElementById('sectionTitle').textContent = '播放排行榜';
+    // ===== 我的音乐（个人最常播放 + 最近播放） =====
+    function loadMyMusic() {
+      document.getElementById('sectionTitle').textContent = '我的音乐';
       var songList = document.getElementById('songList');
       songList.innerHTML = '<div class="empty-state"><span class="icon">🎵</span><p>加载中...</p></div>';
-      apiFetch(API + '/top-charts?limit=30').then(r => {
+      apiFetch(API + '/my/music?limit=30').then(r => {
         if (r._blocked) return;
         return r.json();
       }).then(d => {
-        var songs = d.songs || [];
-        if (songs.length === 0) {
-          songList.innerHTML = '<div class="empty-state"><span class="icon">💳</span><p>暂无播放数据<br>播放歌曲后排行榜会自动更新</p></div>';
+        var top = d.top || [], recent = d.recent || [];
+        if (top.length === 0 && recent.length === 0) {
+          songList.innerHTML = '<div class="empty-state"><span class="icon">🎧</span><p>还没有播放记录<br>播放歌曲后，这里会出现你的常听榜单和最近播放</p></div>';
           return;
         }
-        state.chartsList = songs;
-        state.searchResults = songs;
-        renderSongs(songs);
+        state.myMusicList = top.concat(recent);
+        state.searchResults = state.myMusicList;
+        renderSongs(state.myMusicList);
+        // 在渲染结果中插入分区标题（renderSongs先清空再按序追加卡片，前面可能有多选工具条）
+        var list = document.getElementById('songList');
+        var offset = list.children.length - state.myMusicList.length;
+        if (offset < 0) offset = 0;
+        function header(text) {
+          var h = document.createElement('div');
+          h.style.cssText = 'padding:4px 2px 8px;font-size:0.92rem;font-weight:700;color:var(--fg)';
+          h.textContent = text;
+          return h;
+        }
+        list.insertBefore(header('🔥 最常播放'), list.children[offset] || null);
+        list.insertBefore(header('🕒 最近播放'), list.children[offset + top.length + 1] || null);
       }).catch(() => {
         songList.innerHTML = '<div class="empty-state"><span class="icon">😩</span><p>加载失败</p></div>';
       });
     }
 
     // ===== 澶氶€変笅杞斤紙璺ㄨ鍥句繚鐣欙級 =====
+    // ===== 睡眠定时器（末10秒淡出后暂停） =====
+    var _sleep = { minutes: 0, deadline: 0, interval: null, baseVolume: 0.8 };
+    function cycleSleepTimer() {
+      var steps = [0, 15, 30, 60];
+      var next = steps[(steps.indexOf(_sleep.minutes) + 1) % steps.length];
+      setSleepTimer(next);
+      if (next) showToast('😴 ' + next + '分钟后停止播放');
+    }
+    function setSleepTimer(minutes) {
+      _sleep.minutes = minutes;
+      var btn = document.getElementById('btnSleep');
+      if (_sleep.interval) { clearInterval(_sleep.interval); _sleep.interval = null; }
+      if (!minutes) {
+        btn.textContent = '😴';
+        btn.title = '睡眠定时器';
+        return;
+      }
+      _sleep.deadline = Date.now() + minutes * 60000;
+      _sleep.baseVolume = audio.volume;
+      btn.title = '睡眠定时：' + minutes + '分钟后停止（点击关闭）';
+      _sleep.interval = setInterval(function() {
+        var remain = _sleep.deadline - Date.now();
+        if (remain <= 500) {
+          audio.pause();
+          audio.volume = _sleep.baseVolume;
+          setSleepTimer(0);
+          showToast('😴 睡眠定时结束，已暂停播放');
+          return;
+        }
+        if (remain <= 10000) {
+          audio.volume = Math.max(0, _sleep.baseVolume * remain / 10000);
+          btn.textContent = Math.ceil(remain / 1000) + 's';
+        } else {
+          btn.textContent = Math.ceil(remain / 60000) + 'm';
+        }
+      }, 500);
+    }
+
     function toggleMultiSelect() {
       if (!_downloadsEnabled) { showToast('当前版本不支持下载功能'); return; }
       state.multiSelectMode = !state.multiSelectMode;
@@ -965,8 +1029,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
     function getCurrentSongs() {
       if (state.currentView === 'favorites') {
         return state.favoritesList || [];
-      } else if (state.currentView === 'charts') {
-        return state.chartsList || [];
+      } else if (state.currentView === 'mymusic') {
+        return state.myMusicList || [];
       }
       return state.searchResults || [];
     }
@@ -1286,7 +1350,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       // 鍚屾鏇存柊sectionTitle
       var titleMap = {
         search: '搜索结果',
-        charts: '播放排行',
+        mymusic: '我的音乐',
         favorites: '我的收藏'
       };
       var st = document.getElementById('sectionTitle');
@@ -1298,8 +1362,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
       var songList = document.getElementById('songList');
       if (view === 'favorites') {
         loadFavorites();
-      } else if (view === 'charts') {
-        loadTopCharts();
+      } else if (view === 'mymusic') {
+        loadMyMusic();
       } else if (view === 'search') {
         songList.innerHTML = '<div class="empty-state"><span class="icon">🎵</span><p>输入关键词开始搜索</p></div>';
         // The search page only shows results when actually searched (triggered by search box input)
