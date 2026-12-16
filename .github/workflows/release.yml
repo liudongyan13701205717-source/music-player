@@ -18,7 +18,7 @@ jobs:
           - { os: windows-latest, name: windows-x64,   py: '3.12' }
           - { os: windows-11-arm, name: windows-arm64, py: '3.12', optional: true }
           - { os: macos-latest,   name: macos-arm64,   py: '3.12' }
-          - { os: macos-13,       name: macos-x64,     py: '3.12', optional: true }
+          # macos-13(Intel) runner 已被GitHub停用（排队永不启动），Intel Mac暂无官方构建
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.optional == true }}
     steps:

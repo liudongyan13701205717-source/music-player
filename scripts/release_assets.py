@@ -2,7 +2,6 @@
 
 ASSETS = {
     "MusicAggregator-windows-x64.zip": "桌面版 Windows 64位（解压后运行 MusicAggregator.exe）",
-    "MusicAggregator-macos-x64.zip": "桌面版 macOS Intel",
     "MusicAggregator-macos-arm64.zip": "桌面版 macOS Apple Silicon (M1/M2/M3/M4)",
     "MusicAggregator-linux-x64.AppImage": "桌面版 Linux (AppImage)",
     "MusicAggregator-linux-x64.deb": "桌面版 Linux (deb)",
