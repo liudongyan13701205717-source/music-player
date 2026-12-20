@@ -12,7 +12,6 @@ window.__APP_VERSION = "20260606-commercial-polish";
     let state = {
       multiSelectMode: false,
       multiSelectSongs: [],
-      user: null,
       currentView: 'search',
       queue: [],
       currentIndex: -1,
@@ -28,7 +27,6 @@ window.__APP_VERSION = "20260606-commercial-polish";
     // 预缓冲优化: 减少缓冲延迟，实现秒播
     audio.buffered = audio.buffered || { length: 0, start: function() {}, end: function() {} };
     const eqBars = document.getElementById('eqBars');
-    let captchaText = '';
     let _downloadsEnabled = true;  // 由 /api/capabilities 决定（客户端打包版无下载组件）
 
     // ===== 鍚庡彴鎾斁淇濇寔锛圥akePlus/Tauri鎵撳寘搴旂敤鍒囧埌鍚庡彴鏃堕槻姝㈤煶棰戞殏鍋滐級 =====
@@ -171,177 +169,45 @@ window.__APP_VERSION = "20260606-commercial-polish";
       if (idx === 1 && !vizInitialized) initViz();
     }
 
-    // ===== 楠岃瘉鐮?=====
-    function drawCaptcha() {
-      const canvas = document.getElementById('captchaCanvas');
-      const ctx = canvas.getContext('2d');
-      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
-      const pool = chars.split('');
-      captchaText = '';
-      for (let i = 0; i < 4; i++) captchaText += pool[Math.floor(Math.random() * pool.length)];
-      ctx.fillStyle = '#1a1a1a';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.font = 'bold 22px Arial';
-      ctx.fillStyle = '#667eea';
-      ctx.textBaseline = 'middle';
-      for (let i = 0; i < 4; i++) {
-        ctx.save();
-        ctx.translate(20 + i * 25, 20);
-        ctx.rotate((Math.random() - 0.5) * 0.4);
-        ctx.fillText(captchaText[i], 0, 0);
-        ctx.restore();
-      }
-      for (let i = 0; i < 3; i++) {
-        ctx.strokeStyle = 'rgba(102,126,234,0.3)';
-        ctx.beginPath();
-        ctx.moveTo(Math.random() * canvas.width, Math.random() * canvas.height);
-        ctx.lineTo(Math.random() * canvas.width, Math.random() * canvas.height);
-        ctx.stroke();
-      }
-    }
-    document.getElementById('captchaCanvas').addEventListener('click', drawCaptcha);
-    drawCaptcha();
 
-    // ===== 璁よ瘉 =====
+    // ===== 设备ID身份（公开版：无登录，数据按设备分桶） =====
+    function getDeviceId() {
+      let id = localStorage.getItem('music_device_id');
+      if (!id) {
+        id = (window.crypto && crypto.randomUUID)
+          ? crypto.randomUUID().replace(/-/g, '')
+          : Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+        localStorage.setItem('music_device_id', id);
+      }
+      return id;
+    }
+
     function apiFetch(url, options = {}) {
-      const token = localStorage.getItem('session_token');
-      if (token) {
-        options.headers = options.headers || {};
-        options.headers['Authorization'] = 'Bearer ' + token;
-      }
-      return new Promise((resolve, reject) => {
-        fetch(url, options).then(r => {
-          if (r.status === 401) {
-            try {
-              r.clone().json().then(b => {
-                if (b.require_login) {
-                  state.user = null;
-                  localStorage.removeItem('music_user');
-                  updateUIForLogin();
-                  document.getElementById('userInfo').style.display = 'none';
-                  document.getElementById('songList').innerHTML = '<div class="empty-state"><span class="icon">💇</span><p>' + (b.error || '账号已失效') + '</p></div>';
-                  return resolve({ _blocked: true, _status: 401 });
-                }
-                resolve(r);
-              });
-            } catch(e) { resolve(r); }
-          } else { resolve(r); }
-        }).catch(reject);
-      });
+      options.headers = options.headers || {};
+      options.headers['X-Device-Id'] = getDeviceId();
+      return fetch(url, options);
     }
 
-    function checkAuth() {
-      const saved = localStorage.getItem('music_user');
-      if (saved) {
-        try {
-          const u = JSON.parse(saved);
-          state.user = u;
-          updateUIForLogin();
-        } catch(e) {}
-      }
-    }
-    function updateUIForLogin() {
-      if (state.user) {
-        document.getElementById('userInfo').style.display = 'flex';
-        document.getElementById('userName').textContent = state.user.email;
-        document.getElementById('userAvatar').childNodes.forEach(c => { if (c.nodeType === 3) c.remove(); });
-        document.getElementById('userAvatar').appendChild(document.createTextNode(state.user.email[0].toUpperCase()));
-        document.getElementById('btnLogin').style.display = 'none';
-        document.getElementById('btnLogout').style.display = 'inline';
-      } else {
-        document.getElementById('userInfo').style.display = 'none';
-        document.getElementById('btnLogin').style.display = 'block';
-        document.getElementById('btnLogout').style.display = 'none';
-      }
-    }
-
-    function showAuthModal(mode) {
-      const modal = document.getElementById('authModal');
-      document.getElementById('authTitle').textContent = mode === 'register' ? '注册' : '登录';
-      document.getElementById('authEmail').value = '';
-      document.getElementById('authPassword').value = '';
-      document.getElementById('authConfirm').value = '';
-      document.getElementById('confirmGroup').style.display = mode === 'register' ? 'block' : 'none';
-      document.getElementById('btnAuthSubmit').textContent = mode === 'register' ? '注册' : '登录';
-      document.getElementById('switchAuth').textContent = mode === 'register' ? '已有账号？去登录' : '没有账号？去注册';
-      document.getElementById('authError').textContent = '';
-      drawCaptcha();
-      modal.classList.add('open');
-    }
-    document.getElementById('btnLogin').addEventListener('click', () => showAuthModal('login'));
-    document.getElementById('switchAuth').addEventListener('click', () => {
-      const isLogin = document.getElementById('authTitle').textContent === '登录';
-      showAuthModal(isLogin ? 'register' : 'login');
-    });
-    document.getElementById('btnAuthCancel').addEventListener('click', () => {
-      document.getElementById('authModal').classList.remove('open');
-    });
-    document.getElementById('btnAuthSubmit').addEventListener('click', () => {
-      const email = document.getElementById('authEmail').value.trim();
-      const password = document.getElementById('authPassword').value;
-      const confirm = document.getElementById('authConfirm').value;
-      const captcha = document.getElementById('authCaptcha').value;
-      if (!email || !password) {
-        document.getElementById('authError').textContent = '请填写邮箱和密码';
-        return;
-      }
-      if (captcha !== captchaText) {
-        document.getElementById('authError').textContent = '验证码错误';
-        drawCaptcha();
-        return;
-      }
-      const isRegister = document.getElementById('authTitle').textContent === '注册';
-      if (isRegister && password !== confirm) {
-        document.getElementById('authError').textContent = '两次密码不一致';
-        return;
-      }
-      const endpoint = isRegister ? API + '/auth/register' : API + '/auth/login';
-      const method = isRegister ? 'POST' : 'POST';
-      apiFetch(endpoint, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
-      }).then(r => {
-        if (r._blocked) return;
-        return r.json();
-      }).then(d => {
-        if (!d) return;
-        if (d.success) {
-          if (isRegister) {
-            state.user = {user_id: d.user_id, email: d.email};
-            localStorage.setItem('music_user', JSON.stringify({user_id: d.user_id, email: d.email}));
-            if (d.token) localStorage.setItem('session_token', d.token);
-            updateUIForLogin();
-            document.getElementById('authModal').classList.remove('open');
-            showToast('🎉 注册成功，尽情体验吧');
-          } else {
-            state.user = {user_id: d.user_id, email: d.email};
-            localStorage.setItem('music_user', JSON.stringify({user_id: d.user_id, email: d.email}));
-            if (d.token) localStorage.setItem('session_token', d.token);
-            updateUIForLogin();
-            document.getElementById('authModal').classList.remove('open');
-            showToast('登录成功');
+    // 一次性认领提示：本机存在未登录时期(default桶)数据时询问导入
+    function maybeClaimDefault() {
+      if (localStorage.getItem('claim_prompted')) return;
+      apiFetch(API + '/my/claim-default/check').then(r => r.json()).then(d => {
+        if (d && d.total > 0) {
+          if (confirm('发现本机未登录时期的数据 ' + d.total + ' 条（收藏/歌单/播放记录），是否导入到本设备？')) {
+            apiFetch(API + '/my/claim-default', { method: 'POST' }).then(r => r.json()).then(res => {
+              if (res && res.success) {
+                showToast('已导入 ' + (res.transferred.favorites + res.transferred.playlists + res.transferred.play_stats) + ' 条数据');
+                if (typeof loadFavorites === 'function') loadFavorites();
+                if (typeof loadMyMusic === 'function') loadMyMusic();
+              }
+            }).catch(() => {});
           }
-        } else {
-          document.getElementById('authError').textContent = d.error || '操作失败';
-          drawCaptcha();
         }
-      }).catch(() => {
-        document.getElementById('authError').textContent = '网络错误';
-      });
-    });
-    document.getElementById('btnLogout').addEventListener('click', () => {
-      apiFetch(API + '/auth/logout', { method: 'POST' }).then(() => {
-        state.user = null;
-        localStorage.removeItem('music_user');
-        localStorage.removeItem('session_token');
-        updateUIForLogin();
-        document.getElementById('userInfo').style.display = 'none';
-        showToast('已退出');
-      });
-    });
+        localStorage.setItem('claim_prompted', '1');
+      }).catch(() => {});
+    }
 
-    // ===== 鎼滅储 =====
+// ===== 鎼滅储 =====
     function performSearch() {
       const q = document.getElementById('searchBox').value.trim();
       if (!q) return;
@@ -501,8 +367,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
         body: JSON.stringify({ song })
       }).then(r => {
         if (r._blocked) {
-          if (r._status === 401) { showToast('请先登录'); showAuthModal('login'); return null; }
-          return null;
+              return null;
         }
         return r.json();
       }).then(data => {
@@ -758,11 +623,6 @@ window.__APP_VERSION = "20260606-commercial-polish";
 
     // ===== 鏀惰棌 =====
     function toggleFavorite(song, btn) {
-      if (!state.user) {
-        showToast('请先登录');
-        showAuthModal('login');
-        return;
-      }
       const isFav = song.favorited;
       apiFetch(API + '/favorites/' + (isFav ? 'remove' : 'add'), {
         method: 'POST',
@@ -782,8 +642,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
     }
     // ===== 我的收藏 =====
     function exportM3U() {
-      var token = localStorage.getItem('session_token');
-      fetch('/api/export/m3u', { headers: { 'Authorization': 'Bearer ' + token } })
+      fetch('/api/export/m3u', { headers: { 'X-Device-Id': getDeviceId() } })
         .then(function(r) {
           if (!r.ok) throw new Error();
           return r.blob();
@@ -826,11 +685,9 @@ window.__APP_VERSION = "20260606-commercial-polish";
     }
 
     function loadFavorites() {
-      if (!state.user) { showToast('请先登录'); showAuthModal('login'); return; }
       document.getElementById('sectionTitle').textContent = '我的收藏';
       document.getElementById('songList').innerHTML = '<div class="empty-state"><span class="icon">🎵</span><p>加载收藏中...</p></div>';
       apiFetch(API + '/favorites').then(r => {
-        if (r._blocked) { showToast('请先登录'); showAuthModal('login'); return null; }
         return r.json();
       }).then(d => {
         if (!d || !d.favorites) return;
@@ -1035,7 +892,6 @@ window.__APP_VERSION = "20260606-commercial-polish";
       return state.searchResults || [];
     }
     function downloadSelected() {
-      if (!state.user) { showToast('请先登录'); showAuthModal('login'); return; }
       if (state.multiSelectSongs.length === 0) { showToast('请先选择歌曲'); return; }
       
       // 鑾峰彇鎵€鏈夐€変腑姝屾洸鐨勫钩鍙板拰鏍煎紡淇℃伅
@@ -1127,8 +983,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
     document.querySelectorAll('.quick-link').forEach(link => {
       link.addEventListener('click', () => {
         const v = link.dataset.view;
-        if (v === 'favorites' && !state.user) { showToast('请先登录'); return; }
-        switchView(v);
+          switchView(v);
       });
     });
     // ===== 涓嬭浇鍏嶈矗澹版槑寮圭獥 =====
@@ -1165,11 +1020,6 @@ window.__APP_VERSION = "20260606-commercial-polish";
     };
     // ===== 涓嬭浇鍔熻兘锛堟寕杞藉埌window锛屼緵onclick鍐呰仈HTML璋冪敤锛?=====
     window.downloadSong = function(song, type) {
-      if (!state.user) {
-        showToast('请先登录');
-        showAuthModal('login');
-        return;
-      }
       // 鏄剧ず涓嬭浇鍏嶈矗澹版槑寮圭獥
       showDownloadDisclaimer(song, type);
     };
@@ -1179,12 +1029,11 @@ window.__APP_VERSION = "20260606-commercial-polish";
       sid = String(sid).replace(/^bilibili_/, '');
       if (!sid) { showToast('无法获取歌曲ID'); return; }
       
-      const token = localStorage.getItem('session_token');
       
       // MP3锛氬悓姝lob涓嬭浇锛堝皬鏂囦欢锛屽嚑绉掑畬鎴愶級
       // MP4锛氬紓姝repare鈫抪oll鈫抎ownload锛堥伩鍏岰loudflare 100绉掕秴鏃讹級
       if (type === 'mp4') {
-        _downloadMP4Async(song, sid, token);
+        _downloadMP4Async(song, sid);
         return;
       }
       
@@ -1198,7 +1047,6 @@ window.__APP_VERSION = "20260606-commercial-polish";
       
       var xhr = new XMLHttpRequest();
       xhr.open('GET', url, true);
-      xhr.setRequestHeader('Authorization', 'Bearer ' + token);
       xhr.responseType = 'blob';
       xhr.timeout = 120000;
       
@@ -1233,8 +1081,6 @@ window.__APP_VERSION = "20260606-commercial-polish";
           var elapsed = Math.round((Date.now() - startTime) / 1000);
           var sizeMB = (blob.size / 1048576).toFixed(1);
           showToast('下载完成: ' + (song.title || sid) + ' (' + sizeMB + 'MB, ' + elapsed + '秒)');
-        } else if (xhr.status === 401) {
-          showToast('请先登录'); showAuthModal('login');
         } else {
           showToast('⚠️ 这首歌暂时无法下载，可能已下架或B站限制');
         }
@@ -1245,7 +1091,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
     };
     
     // MP4寮傛涓嬭浇锛堜笁闃舵锛歱repare鈫抪oll鈫抐ile锛?
-    function _downloadMP4Async(song, sid, token) {
+    function _downloadMP4Async(song, sid) {
       var songTitle = song.title || sid;
       showToast('正在准备MP4下载 ' + songTitle);
       
@@ -1254,9 +1100,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
       if (song.title) prepareUrl += '&title=' + encodeURIComponent(song.title.substring(0, 50));
       
       fetch(prepareUrl, {
-          headers: {'Authorization': 'Bearer ' + token}
+          headers: {'X-Device-Id': getDeviceId()}
       }).then(function(r) {
-          if (r.status === 401) { showToast('请先登录'); showAuthModal('login'); return null; }
           if (r.status === 503) { showToast('服务器正忙，请稍后重试'); return null; }
           return r.json();
       }).then(function(data) {
@@ -1273,15 +1118,14 @@ window.__APP_VERSION = "20260606-commercial-polish";
         
         function pollStatus() {
           fetch(API + '/download/status?task_id=' + taskId, {
-            headers: {'Authorization': 'Bearer ' + token}
+            headers: {'X-Device-Id': getDeviceId()}
           }).then(function(r) {
-            if (r.status === 401) { showToast('请先登录'); showAuthModal('login'); return null; }
             return r.json();
           }).then(function(statusData) {
             if (!statusData) return;
             if (statusData.status === 'ready') {
-              // 闃舵3锛氫笅杞芥枃浠?              _downloadFile(taskId, song, token, statusData.is_audio, statusData.file_token || '')
-              ;
+              // 闃舵3锛氫笅杞芥枃浠?
+              _downloadFile(taskId, song, statusData.is_audio, statusData.file_token || '')
             } else if (statusData.status === 'error') {
               showToast('' + (statusData.error || '下载失败'));
             } else if (statusData.status === 'preparing') {
@@ -1304,7 +1148,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       });
     }
     
-    function _downloadFile(taskId, song, token, isAudio, fileToken) {
+    function _downloadFile(taskId, song, isAudio, fileToken) {
       var songTitle = song.title || 'video';
       showToast('正在下载文件 ' + songTitle);
       var ext = isAudio ? 'm4a' : 'mp4';
@@ -1327,7 +1171,6 @@ window.__APP_VERSION = "20260606-commercial-polish";
 
     
     function downloadSelected() {
-        if (!state.user) { showToast('请先登录'); showAuthModal('login'); return; }
         if (state.multiSelectSongs.length === 0) { showToast('请先选择歌曲'); return; }
         showToast('开始下载已选' + state.multiSelectSongs.length + ' 首');
         state.multiSelectSongs.forEach(function(song, index) {
@@ -1379,7 +1222,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
     }
 
     // ===== 涓嬭浇 =====
-    checkAuth();
+    getDeviceId();
+    maybeClaimDefault();
     // 能力标志：客户端版隐藏下载入口
     try {
       fetch(API + '/capabilities').then(r => r.json()).then(c => {

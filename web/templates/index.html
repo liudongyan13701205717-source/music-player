@@ -27,15 +27,12 @@
         <div class="search-hint">按 Enter 搜索</div>
 
       </div>
-      <!-- 用户信息 -->
+      <!-- 本机数据标识（无账号体系，个人数据按设备ID存储） -->
       <div class="user-section">
-        <div class="user-info" id="userInfo" style="display:none;">
-          <div class="user-avatar" id="userAvatar"><span class="avatar-crown" id="avatarCrown" style="display:none;">👑</span>U</div>
-          <div class="user-name" id="userName">用户</div>
-          <button class="btn-logout" id="btnLogout">退出</button>
+        <div class="user-info" style="display:flex;">
+          <div class="user-avatar">本</div>
+          <div class="user-name">本机数据</div>
         </div>
-        <div id="quotaDisplay" style="display:none;padding:6px 10px;margin-top:4px;background:rgba(255,193,7,0.08);border-radius:6px;font-size:0.72rem;color:#ffd166;text-align:center;line-height:1.4;"></div>
-        <button class="btn-login" id="btnLogin" style="width:100%;">登录账号</button>
       </div>
       <!-- 快捷入口 -->
       <div class="quick-links">
@@ -159,37 +156,6 @@
         </div>
       </div>
     </div>
-  <!-- 登录/注册模态框 -->
-  <div class="modal-overlay" id="authModal">
-    <div class="modal">
-      <div class="modal-title" id="authTitle">登录</div>
-      <div class="form-group">
-        <label>邮箱</label>
-        <input type="email" id="authEmail" placeholder="请输入邮箱" />
-      </div>
-      <div class="form-group">
-        <label>密码</label>
-        <input type="password" id="authPassword" placeholder="请输入密码" />
-      </div>
-      <div class="form-group" id="confirmGroup" style="display:none;">
-        <label>确认密码</label>
-        <input type="password" id="authConfirm" placeholder="请再次输入密码" />
-      </div>
-      <div class="form-group" id="captchaGroup">
-        <label>图形验证码</label>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <canvas id="captchaCanvas" width="120" height="40" style="border-radius:6px;cursor:pointer;border:1px solid #2a2a2a;" title="点击刷新"></canvas>
-          <input type="text" id="authCaptcha" placeholder="输入文字" style="flex:1;" />
-        </div>
-      </div>
-      <div class="auth-error" id="authError"></div>
-      <div class="modal-actions">
-        <button class="modal-btn secondary" id="btnAuthCancel">取消</button>
-        <button class="modal-btn primary" id="btnAuthSubmit">登录</button>
-      </div>
-      <div class="switch-auth" id="switchAuth">没有账号？去注册</div>
-    </div>
-  </div>
   <!-- 通知 -->
   <div class="toast" id="toast"></div>
   <audio id="audio" preload="auto" playsinline></audio>
