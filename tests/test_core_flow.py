@@ -604,3 +604,27 @@ def test_related_songs_from_play_stats(client):
     assert r2.status_code == 200
     d2 = r2.get_json()
     assert (d2.get("songs") if isinstance(d2, dict) else d2) == []
+
+
+def test_download_records_api(client):
+    """B-9: download_records 表 CRUD + 设备隔离：插入→列表可见→单删→清空"""
+    from core.database import add_download_record, get_download_records, delete_download_record, clear_download_records
+    rid = add_download_record("dldev001", "bilibili_DL1", "歌DL1", "歌手甲", "mp3", 12345, "done")
+    assert isinstance(rid, int) and rid > 0
+    rows = get_download_records("dldev001")
+    assert any(r["id"] == rid and r["song_id"] == "bilibili_DL1" and r["type"] == "mp3" for r in rows)
+    # 设备隔离
+    assert get_download_records("dldev_OTHER") == [] or all(r["device_id"] != "dldev001" for r in get_download_records("dldev_OTHER"))
+    # 单删
+    assert delete_download_record(rid, "dldev001") is True
+    assert not any(r["id"] == rid for r in get_download_records("dldev001"))
+    # 清空
+    add_download_record("dldev001", "bilibili_DL2", "歌DL2", "歌手乙", "mp4", 0, "done")
+    add_download_record("dldev001", "bilibili_DL3", "歌DL3", "歌手丙", "mp3", 0, "done")
+    n = clear_download_records("dldev001")
+    assert n >= 2
+    assert get_download_records("dldev001") == []
+    # HTTP 端点存在且 200（带设备ID头）
+    r = client.get("/api/my/downloads", headers={"X-Device-Id": "dldev001"})
+    assert r.status_code == 200
+    assert isinstance(r.get_json().get("records"), list)

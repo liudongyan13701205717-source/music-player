@@ -130,6 +130,19 @@ def init_db():
         conn.commit()
     except Exception:
         pass
+    # === B-9 下载记录 ===
+    c.execute("""CREATE TABLE IF NOT EXISTS download_records (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        device_id TEXT NOT NULL,
+        song_id TEXT NOT NULL,
+        title TEXT DEFAULT '',
+        artist TEXT DEFAULT '',
+        type TEXT DEFAULT 'mp3',
+        size INTEGER DEFAULT 0,
+        status TEXT DEFAULT 'done',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )""")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_dl_records_device ON download_records(device_id, created_at)")
     conn.commit()
     conn.close()
 
@@ -608,5 +621,57 @@ def reorder_playlist(pid, user_id, positions):
             conn.execute("UPDATE playlist_songs SET position=? WHERE playlist_id=? AND song_id=?", (i, int(pid), str(sid)))
         conn.commit()
         return True
+    finally:
+        conn.close()
+
+
+# ===== B-9 下载记录 CRUD =====
+
+def add_download_record(device_id, song_id, title="", artist="", dl_type="mp3", size=0, status="done"):
+    """插入一条下载记录，返回新记录 id"""
+    conn = get_db()
+    try:
+        cur = conn.execute(
+            "INSERT INTO download_records (device_id, song_id, title, artist, type, size, status) VALUES (?,?,?,?,?,?,?)",
+            (str(device_id or "default"), song_id, title, artist, dl_type, int(size or 0), status))
+        conn.commit()
+        return cur.lastrowid
+    finally:
+        conn.close()
+
+
+def get_download_records(device_id, limit=200):
+    """本设备下载记录（新→旧）"""
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT id, device_id, song_id, title, artist, type, size, status, created_at "
+            "FROM download_records WHERE device_id=? ORDER BY created_at DESC, id DESC LIMIT ?",
+            (str(device_id or "default"), int(limit))).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def delete_download_record(record_id, device_id):
+    """按 id 删除本设备的一条下载记录（越权返回 False）"""
+    conn = get_db()
+    try:
+        cur = conn.execute(
+            "DELETE FROM download_records WHERE id=? AND device_id=?",
+            (int(record_id), str(device_id or "default")))
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+def clear_download_records(device_id):
+    """清空本设备下载记录，返回删除条数"""
+    conn = get_db()
+    try:
+        cur = conn.execute("DELETE FROM download_records WHERE device_id=?", (str(device_id or "default"),))
+        conn.commit()
+        return cur.rowcount
     finally:
         conn.close()

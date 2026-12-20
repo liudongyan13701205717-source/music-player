@@ -155,6 +155,17 @@ def _download_via_ytdlp(song_id: str, title: str, is_video: bool = False, qualit
     mime = "video/mp4" if ext == ".mp4" else "audio/mpeg"
     final_name = f"{safe_title}{ext}"
     encoded_final = _urlquote(final_name, safe="!#$&+-.^_`|~")
+    # B-9: 记录下载（设备桶）
+    try:
+        from core.database import add_download_record
+        _dev = _get_user_id_from_request() or "default"
+        _title = request.args.get("title", "") or title or ""
+        _artist = request.args.get("artist", "")
+        add_download_record(_dev, song_id, _title, _artist,
+                            "mp4" if is_video else "mp3",
+                            os.path.getsize(out_path), "done")
+    except Exception:
+        pass
     return flask_send_file(
         out_path,
         mimetype=mime,
@@ -485,3 +496,43 @@ def api_batch_download():
             results.append({"id": sid, "error": str(e)})
 
     return jsonify({"results": results, "count": len(results)})
+
+
+# ===== B-9 下载记录端点（设备桶） =====
+
+@bp.route("/api/my/downloads")
+def api_my_downloads():
+    """本设备下载记录列表"""
+    rate_err = _check_rate_limit()
+    if rate_err:
+        return rate_err
+    user_id = _get_user_id_from_request() or "default"
+    from core.database import get_download_records
+    limit = min(request.args.get("limit", 200, type=int), 500)
+    return jsonify({"records": get_download_records(user_id, limit)})
+
+
+@bp.route("/api/my/downloads/<int:record_id>", methods=["DELETE"])
+def api_delete_download_record(record_id):
+    """删除本设备一条下载记录"""
+    rate_err = _check_rate_limit()
+    if rate_err:
+        return rate_err
+    user_id = _get_user_id_from_request() or "default"
+    from core.database import delete_download_record
+    ok = delete_download_record(record_id, user_id)
+    if not ok:
+        return jsonify({"error": "记录不存在"}), 404
+    return jsonify({"ok": True})
+
+
+@bp.route("/api/my/downloads/clear", methods=["POST"])
+def api_clear_download_records():
+    """清空本设备下载记录"""
+    rate_err = _check_rate_limit()
+    if rate_err:
+        return rate_err
+    user_id = _get_user_id_from_request() or "default"
+    from core.database import clear_download_records
+    n = clear_download_records(user_id)
+    return jsonify({"ok": True, "deleted": n})
