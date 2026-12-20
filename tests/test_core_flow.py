@@ -450,3 +450,40 @@ def test_claim_default_endpoints(client):
     r3 = client.post("/api/my/claim-default", headers=dev)
     t = r3.get_json()["transferred"]
     assert t["favorites"] == 0 and t["playlists"] == 0 and t["play_stats"] == 0
+
+
+# ===== B-1 个人歌单 =====
+def test_playlist_crud_and_isolation(client):
+    devA = {"X-Device-Id": "playlistdevA1"}
+    devB = {"X-Device-Id": "playlistdevB1"}
+    # 建歌单
+    r = client.post("/api/playlists", json={"name": "我的歌单"}, headers=devA)
+    assert r.status_code == 200 and r.get_json()["success"] is True
+    pid = r.get_json()["id"]
+    # 加歌
+    song = {"id": "bilibili_BV1pl001", "title": "T", "artist": "a",
+            "cover_url": "", "duration": 100}
+    r = client.post("/api/playlists/add", json={"id": pid, "song": song}, headers=devA)
+    assert r.get_json()["success"] is True
+    # 改名
+    r = client.post("/api/playlists/rename", json={"id": pid, "name": "新名字"}, headers=devA)
+    assert r.get_json()["success"] is True
+    # 列表见 song_count=1
+    r = client.get("/api/playlists", headers=devA)
+    pls = r.get_json()["playlists"]
+    assert any(p["id"] == pid and p["name"] == "新名字" and p["song_count"] == 1 for p in pls)
+    # 设备B看不到
+    r = client.get("/api/playlists", headers=devB)
+    assert all(p["id"] != pid for p in r.get_json()["playlists"])
+    # 越权 add 404
+    r = client.post("/api/playlists/add", json={"id": pid, "song": song}, headers=devB)
+    assert r.status_code == 404
+    # 详情 + 排序 + 移除 + 删除
+    r = client.get(f"/api/playlists/{pid}", headers=devA)
+    assert r.get_json()["songs"][0]["song_id"] == "bilibili_BV1pl001"
+    r = client.post("/api/playlists/reorder", json={"id": pid, "positions": ["bilibili_BV1pl001"]}, headers=devA)
+    assert r.get_json()["success"] is True
+    r = client.post("/api/playlists/remove", json={"id": pid, "song_id": "bilibili_BV1pl001"}, headers=devA)
+    assert r.get_json()["success"] is True
+    r = client.post("/api/playlists/delete", json={"id": pid}, headers=devA)
+    assert r.get_json()["success"] is True

@@ -115,6 +115,15 @@ def init_db():
         c.execute("ALTER TABLE playlists ADD COLUMN user_id TEXT DEFAULT 'default'")
     except:
         pass
+    # 迁移：为 playlist_songs 添加 B-1 歌单歌曲富化列（旧库无 title/artist/cover_url/duration）
+    try:
+        conn.execute("ALTER TABLE playlist_songs ADD COLUMN title TEXT DEFAULT ''")
+        conn.execute("ALTER TABLE playlist_songs ADD COLUMN artist TEXT DEFAULT ''")
+        conn.execute("ALTER TABLE playlist_songs ADD COLUMN cover_url TEXT DEFAULT ''")
+        conn.execute("ALTER TABLE playlist_songs ADD COLUMN duration INTEGER DEFAULT 0")
+        conn.commit()
+    except Exception:
+        pass
     conn.commit()
     conn.close()
 
@@ -492,5 +501,106 @@ def get_daily_recommendations(user_id=None, limit=20):
                     s["cover_url"] = cover_map.get(s["id"], "")
         
         return songs
+    finally:
+        conn.close()
+
+# ===== B-1 个人歌单 =====
+def get_playlists(user_id="default"):
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            """SELECT p.id, p.name, p.created_at,
+                      (SELECT COUNT(*) FROM playlist_songs s WHERE s.playlist_id = p.id) AS song_count
+               FROM playlists p WHERE p.user_id=? ORDER BY p.created_at DESC""",
+            (str(user_id),)).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+def create_playlist(user_id, name):
+    conn = get_db()
+    try:
+        cur = conn.execute("INSERT INTO playlists (name, user_id) VALUES (?,?)", (str(name), str(user_id)))
+        conn.commit()
+        return cur.lastrowid
+    finally:
+        conn.close()
+
+def _own_playlist(conn, pid, user_id):
+    return conn.execute("SELECT 1 FROM playlists WHERE id=? AND user_id=?", (int(pid), str(user_id))).fetchone() is not None
+
+def rename_playlist(pid, user_id, name):
+    conn = get_db()
+    try:
+        if not _own_playlist(conn, pid, user_id):
+            return False
+        conn.execute("UPDATE playlists SET name=? WHERE id=? AND user_id=?", (str(name), int(pid), str(user_id)))
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+def delete_playlist(pid, user_id):
+    conn = get_db()
+    try:
+        if not _own_playlist(conn, pid, user_id):
+            return False
+        conn.execute("DELETE FROM playlist_songs WHERE playlist_id=?", (int(pid),))
+        conn.execute("DELETE FROM playlists WHERE id=? AND user_id=?", (int(pid), str(user_id)))
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+def get_playlist_songs(pid, user_id):
+    conn = get_db()
+    try:
+        if not _own_playlist(conn, pid, user_id):
+            return None
+        rows = conn.execute(
+            """SELECT song_id, title, artist, cover_url, duration, position
+               FROM playlist_songs WHERE playlist_id=? ORDER BY position ASC""",
+            (int(pid),)).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+def add_playlist_song(pid, user_id, song):
+    conn = get_db()
+    try:
+        if not _own_playlist(conn, pid, user_id):
+            return False
+        pos = conn.execute("SELECT COALESCE(MAX(position)+1, 0) FROM playlist_songs WHERE playlist_id=?",
+                           (int(pid),)).fetchone()[0]
+        conn.execute(
+            """INSERT OR IGNORE INTO playlist_songs (playlist_id, song_id, title, artist, cover_url, duration, position)
+               VALUES (?,?,?,?,?,?,?)""",
+            (int(pid), str(song.get("id", "")), str(song.get("title", "")), str(song.get("artist", "")),
+             str(song.get("cover_url", "")), song.get("duration", 0), pos))
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+def remove_playlist_song(pid, user_id, song_id):
+    conn = get_db()
+    try:
+        if not _own_playlist(conn, pid, user_id):
+            return False
+        conn.execute("DELETE FROM playlist_songs WHERE playlist_id=? AND song_id=?", (int(pid), str(song_id)))
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+def reorder_playlist(pid, user_id, positions):
+    conn = get_db()
+    try:
+        if not _own_playlist(conn, pid, user_id):
+            return False
+        for i, sid in enumerate(positions):
+            conn.execute("UPDATE playlist_songs SET position=? WHERE playlist_id=? AND song_id=?", (i, int(pid), str(sid)))
+        conn.commit()
+        return True
     finally:
         conn.close()

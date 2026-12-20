@@ -39,7 +39,8 @@ def create_app():
     from routes.favorites import bp as bp_favorites
     from routes.admin import bp as bp_admin
     from routes.downloads import bp as bp_downloads
-    for bp in (bp_main, bp_auth, bp_search, bp_player, bp_favorites, bp_admin, bp_downloads):
+    from routes.playlists import bp as bp_playlists
+    for bp in (bp_main, bp_auth, bp_search, bp_player, bp_favorites, bp_admin, bp_downloads, bp_playlists):
         app.register_blueprint(bp)
 
     # ── 启动时备份数据库（保留最近5个） ──
