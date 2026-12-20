@@ -578,6 +578,13 @@ window.__APP_VERSION = "20260606-commercial-polish";
     });
     // 睡眠定时器
     document.getElementById('btnSleep').addEventListener('click', cycleSleepTimer);
+    document.getElementById('btnLyrics').addEventListener('click', function() {
+      var p = document.getElementById('lyricsPanel');
+      if (!p) return;
+      var show = p.style.display === 'block';
+      p.style.display = show ? 'none' : 'block';
+      if (!show) stopLyricHighlight();
+    });
     const progressBar = document.getElementById('progressBar');
     progressBar.addEventListener('input', e => { isSeeking = true; seek(e); });
     progressBar.addEventListener('change', e => { isSeeking = false; seek(e); });
@@ -1231,6 +1238,75 @@ window.__APP_VERSION = "20260606-commercial-polish";
     }
 
     // ===== 涓嬭浇 =====
+    // ===== B-2 歌词面板 =====
+    var lyricsTimer = null;
+    function loadLyrics(song) {
+      if (!song) { toggleLyricsPanel && toggleLyricsPanel(false); return; }
+      var sid = song._bvid || song.id || '';
+      apiFetch(API + '/lyrics?song_id=' + encodeURIComponent(sid) +
+        '&artist=' + encodeURIComponent(song.artist || '') +
+        '&title=' + encodeURIComponent(song.title || '')).then(r => r.json()).then(d => {
+        var panel = document.getElementById('lyricsPanel');
+        if (!panel) return;
+        if (d.success && d.lyrics && d.lyrics.length > 0) {
+          var html = d.lyrics.map(function(l) {
+            return '<div class="lyric-line" data-time="' + l.time + '">' + escapeHtml(l.text) + '</div>';
+          }).join('');
+          document.getElementById('lyricsContent').innerHTML = html;
+          panel.style.display = 'block';
+          startLyricHighlight();
+        } else {
+          document.getElementById('lyricsContent').innerHTML = '暂无歌词';
+          panel.style.display = 'block';
+          stopLyricHighlight();
+        }
+      }).catch(function() {
+        document.getElementById('lyricsContent').innerHTML = '歌词加载失败';
+        toggleLyricsPanel(false);
+      });
+    }
+    function startLyricHighlight() {
+      stopLyricHighlight();
+      var panel = document.getElementById('lyricsPanel');
+      if (!panel) return;
+      var audio = document.getElementById('audio');
+      function tick() {
+        if (panel.style.display !== 'block') return;
+        if (!audio.src) return;
+        var lines = panel.querySelectorAll('.lyric-line');
+        var cur = audio.currentTime;
+        for (var i = 0; i < lines.length; i++) {
+          var t = parseFloat(lines[i].dataset.time);
+          if (!isNaN(t) && cur >= t && cur < t + 10) {
+            lines.forEach(function(x, k) { x.classList.toggle('lyric-active', k === i); });
+            lines[i].scrollIntoView({ block: 'center', behavior: 'smooth' });
+            break;
+          }
+        }
+        if (lyricsTimer) clearTimeout(lyricsTimer);
+        lyricsTimer = setTimeout(tick, 150);
+      }
+      tick();
+    }
+    function stopLyricHighlight() {
+      if (lyricsTimer) { clearTimeout(lyricsTimer); lyricsTimer = null; }
+      var lines = document.querySelectorAll('#lyricsContent .lyric-line');
+      lines.forEach(function(l) { l.classList.remove('lyric-active'); });
+    }
+    function toggleLyricsPanel(force) {
+      var panel = document.getElementById('lyricsPanel');
+      if (!panel) return;
+      var show = (typeof force === 'boolean') ? force : panel.style.display !== 'block';
+      if (show) {
+        var song = null;
+        if (state.queue.length > 0 && state.currentIndex >= 0) { song = state.queue[state.currentIndex]; }
+        loadLyrics(song);
+      } else {
+        stopLyricHighlight();
+        panel.style.display = 'none';
+      }
+    }
+
     // ===== B-1 我的歌单 =====
     function loadPlaylists() {
       document.getElementById('sectionTitle').textContent = '我的歌单';
