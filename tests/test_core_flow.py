@@ -477,3 +477,21 @@ def test_admin_endpoints_survive(client):
     assert r.status_code == 401
     r = client.get("/api/admin/check")
     assert r.status_code in (401, 403)
+
+
+# ===== 登录墙已拆除（Task 5） =====
+def test_favorites_no_login_needed(client):
+    """收藏全端点无头可用（非 401）"""
+    h = {"X-Device-Id": "walltest001"}
+    song = {"id": "wall_s1", "title": "t", "artist": "a"}
+    for r in [client.post("/api/favorites/add", json={"song": song}, headers=h),
+              client.get("/api/favorites", headers=h),
+              client.post("/api/favorites/remove", json={"song_id": "wall_s1"}, headers=h)]:
+        assert r.status_code != 401
+        assert r.status_code == 200
+
+
+def test_download_endpoints_no_login_wall(client):
+    """下载端点无头不返回 401（下游可能 5xx/4xx，但绝不是登录墙）"""
+    r = client.get("/api/download/prepare?platform=bilibili&song_id=x&title=t")
+    assert r.status_code != 401

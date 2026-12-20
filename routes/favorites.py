@@ -13,16 +13,12 @@ bp = Blueprint("favorites", __name__)
 @bp.route("/api/favorites")
 def api_favorites():
     user_id = _get_user_id_from_request()
-    if not user_id:
-        return jsonify({"error": "请先登录", "require_login": True}), 401
     favs = get_favorites(user_id)
     return jsonify({"favorites": favs})
 
 @bp.route("/api/favorites/add", methods=["POST"])
 def api_add_favorite():
     user_id = _get_user_id_from_request()
-    if not user_id:
-        return jsonify({"error": "请先登录", "require_login": True}), 401
     data = request.get_json()
     song = data.get("song", {})
     song_id = data.get("song_id", song.get("id", ""))
@@ -34,8 +30,6 @@ def api_add_favorite():
 @bp.route("/api/favorites/remove", methods=["POST"])
 def api_remove_favorite():
     user_id = _get_user_id_from_request()
-    if not user_id:
-        return jsonify({"error": "请先登录", "require_login": True}), 401
     data = request.get_json()
     song_id = data.get("song_id", "")
     if not song_id:
@@ -49,8 +43,6 @@ def api_remove_favorite():
 def api_export_m3u():
     """导出收藏为M3U文件（需登录）"""
     user_id = _get_user_id_from_request()
-    if not user_id:
-        return jsonify({"error": "请先登录", "require_login": True}), 401
     favs = get_favorites(user_id)
     lines = ["#EXTM3U"]
     for f in favs:
@@ -68,8 +60,6 @@ def api_export_m3u():
 def api_import_m3u():
     """上传M3U文件导入到收藏（需登录，仅导入哔哩哔哩链接）"""
     user_id = _get_user_id_from_request()
-    if not user_id:
-        return jsonify({"error": "请先登录", "require_login": True}), 401
     if "file" not in request.files:
         return jsonify({"success": False, "error": "未选择文件"}), 400
     file = request.files["file"]

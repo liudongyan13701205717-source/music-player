@@ -22,8 +22,6 @@ def api_download():
     rate_err = _check_rate_limit()
     if rate_err: return rate_err
     user_id = _get_user_id_from_request()
-    if not user_id:
-        return jsonify({"error": "请先登录", "require_login": True}), 401
     platform = request.args.get("platform", "")
     song_id = request.args.get("song_id", "")
     title = request.args.get("title", "")
@@ -173,8 +171,6 @@ def api_download_prepare():
     rate_err = _check_rate_limit()
     if rate_err: return rate_err
     user_id = _get_user_id_from_request()
-    if not user_id:
-        return jsonify({"error": "请先登录", "require_login": True}), 401
 
     import uuid
     from sources.bilibili import get_bilibili_video
@@ -348,8 +344,6 @@ def api_download_prepare():
 def api_download_status():
     """MP4异步下载第二步：查询任务状态"""
     user_id = _get_user_id_from_request()
-    if not user_id:
-        return jsonify({"error": "请先登录"}), 401
     task_id = request.args.get("task_id")
     if not task_id or task_id not in _mp4_tasks:
         return jsonify({"error": "无效的任务ID"}), 404
@@ -408,8 +402,6 @@ def api_batch_download():
     rate_err = _check_rate_limit()
     if rate_err: return rate_err
     user_id = _get_user_id_from_request()
-    if not user_id:
-        return jsonify({"error": "请先登录", "require_login": True}), 401
 
     song_ids = request.args.get("song_ids", "")
     dl_type = request.args.get("type", "mp3")  # mp3, mp4, both
