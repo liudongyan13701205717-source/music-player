@@ -1485,6 +1485,62 @@ window.__APP_VERSION = "20260606-commercial-polish";
     
 
     // ===== 瑙嗗浘鍒囨崲 =====
+    // ===== B-7 每日推荐 + 定时开始 =====
+    function loadRecommend() {
+      var songList = document.getElementById('songList');
+      songList.innerHTML = '<div class="empty-state"><span class="icon">🎁</span><p>加载推荐中…</p></div>';
+      apiFetch(API + '/daily-recommend?limit=30').then(r => r.json()).then(data => {
+        var songs = data.songs || [];
+        state.searchResults = songs;
+        if (!songs.length) {
+          songList.innerHTML = '<div class="empty-state"><span class="icon">🎁</span><p>暂无推荐——多听几首歌后，这里会根据你的口味推荐相似歌曲</p></div>';
+          return;
+        }
+        renderSongs(songs);
+      }).catch(() => {
+        songList.innerHTML = '<div class="empty-state"><span class="icon">😩</span><p>加载失败</p></div>';
+      });
+    }
+
+    // 定时开始：到点自动播放推荐/收藏/我的音乐第一首（本地 setTimeout，页面须保持打开）
+    var _schedTimer = null;
+    function setScheduledStart() {
+      clearScheduledStart();
+      var t = document.getElementById('schedTime').value;
+      var source = document.getElementById('schedSource').value;
+      var label = document.getElementById('schedLabel');
+      if (!t) { showToast('请先选择时间'); return; }
+      var now = new Date();
+      var parts = t.split(':');
+      var target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), parseInt(parts[0], 10), parseInt(parts[1], 10), 0, 0);
+      if (target <= now) target.setDate(target.getDate() + 1); // 已过点 → 明天
+      var delay = target - now;
+      if (delay > 24 * 3600 * 1000) { showToast('定时不能超过24小时'); return; }
+      _schedTimer = setTimeout(function() {
+        label.textContent = '';
+        showToast('⏰ 定时播放开始');
+        _startScheduledPlayback(source);
+      }, delay);
+      try { localStorage.setItem('music_scheduled', JSON.stringify({ time: target.getTime(), source: source })); } catch(e) {}
+      label.textContent = '将在 ' + target.getHours() + ':' + String(target.getMinutes()).padStart(2, '0') + ' 播放' + ({recommend:'每日推荐',favorites:'我的收藏',mymusic:'我的音乐'}[source] || '');
+    }
+    function clearScheduledStart() {
+      if (_schedTimer) { clearTimeout(_schedTimer); _schedTimer = null; }
+      try { localStorage.removeItem('music_scheduled'); } catch(e) {}
+      var label = document.getElementById('schedLabel');
+      if (label) label.textContent = '';
+    }
+    function _startScheduledPlayback(source) {
+      var path = source === 'favorites' ? '/favorites' : (source === 'mymusic' ? '/my/music' : '/daily-recommend?limit=30');
+      apiFetch(API + path).then(r => r.json()).then(data => {
+        var songs = data.songs || data.results || [];
+        if (!songs.length) { showToast('定时播放：列表为空'); return; }
+        switchView(source === 'favorites' ? 'favorites' : (source === 'mymusic' ? 'mymusic' : 'recommend'));
+        state.queue = songs;
+        playAtIndex(0);
+      }).catch(() => { showToast('定时播放：加载失败'); });
+    }
+
     function switchView(view) {
       state.currentView = view;
       document.querySelectorAll('.quick-link').forEach(l => {
@@ -1495,7 +1551,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
         search: '搜索结果',
         mymusic: '我的音乐',
         favorites: '我的收藏',
-        playlists: '我的歌单'
+        playlists: '我的歌单',
+        recommend: '每日推荐'
       };
       var st = document.getElementById('sectionTitle');
       if (st && titleMap[view]) st.textContent = titleMap[view];
@@ -1510,6 +1567,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
         loadMyMusic();
       } else if (view === 'playlists') {
         loadPlaylists();
+      } else if (view === 'recommend') {
+        loadRecommend();
       } else if (view === 'search') {
         songList.innerHTML = '<div class="empty-state"><span class="icon">🎵</span><p>输入关键词开始搜索</p></div>';
         // The search page only shows results when actually searched (triggered by search box input)
@@ -1782,3 +1841,21 @@ window.__APP_VERSION = "20260606-commercial-polish";
       initViz();
     }
   });
+
+    // B-7: 刷新后恢复定时开始（localStorage 持久化）
+    (function restoreScheduledStart() {
+      try {
+        var raw = localStorage.getItem('music_scheduled');
+        if (!raw) return;
+        var s = JSON.parse(raw);
+        if (!s || !s.time || s.time <= Date.now()) { localStorage.removeItem('music_scheduled'); return; }
+        var timeInput = document.getElementById('schedTime');
+        var srcSelect = document.getElementById('schedSource');
+        if (timeInput) {
+          var d = new Date(s.time);
+          timeInput.value = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+        }
+        if (srcSelect) srcSelect.value = s.source || 'recommend';
+        setScheduledStart();
+      } catch(e) {}
+    })();
