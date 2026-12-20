@@ -565,3 +565,16 @@ def test_search_suggest_and_hot(client):
     r3 = client.get("/api/search/suggest?q=歌")
     assert r3.status_code == 200
     assert r3.get_json().get("suggestions") is not None
+
+
+def test_download_format_and_quality(client):
+    """B-8: /api/download/format 返回格式枚举；/api/download/info 返回时长/尺寸信息"""
+    r = client.get("/api/download/format")
+    assert r.status_code == 200
+    d = r.get_json()
+    assert d["formats"] and "mp3" in [f["id"] for f in d["formats"]]
+    assert d["qualities"] and "128k" in [q["id"] for q in d["qualities"]]
+    r2 = client.get("/api/download/info?song_id=bilibili_TEST1")
+    assert r2.status_code == 200
+    # info 可能因外网不可用而失败，但端点必须存在且返回 JSON
+    assert isinstance(r2.get_json(), dict)

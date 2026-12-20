@@ -109,34 +109,71 @@ window.__APP_VERSION = "20260606-commercial-polish";
       setTimeout(() => t.classList.remove('show'), dur || 2500);
     }
 
-    // ===== 涓婚鍒囨崲 =====
+    // ===== B-5 主题与色板 =====
+    var _accentPalette = {
+      purple: { start: '#667eea', end: '#764ba2' },
+      cherry: { start: '#f093fb', end: '#f5576c' },
+      lime:   { start: '#43e97b', end: '#38f9d7' },
+      sky:    { start: '#4facfe', end: '#00f2fe' },
+      amber:  { start: '#f6d365', end: '#fda085' }
+    };
+    var _themeMql = null;
+
     (function initTheme() {
-      const saved = localStorage.getItem('theme');
-      if (saved === 'light') applyTheme('light');
-      else applyTheme('dark');
+      // 迁移旧 localStorage key
+      var old = localStorage.getItem('theme');
+      if (old && !localStorage.getItem('music_theme')) localStorage.setItem('music_theme', old);
+      var mode = localStorage.getItem('music_theme') || 'dark';
+      var accent = localStorage.getItem('music_accent') || 'purple';
+      applyThemeMode(mode);
+      applyAccent(accent);
+      // 监听系统主题变化（仅 system 模式生效）
+      if (window.matchMedia) {
+        _themeMql = window.matchMedia('(prefers-color-scheme: dark)');
+        var onSysChange = function() {
+          if ((localStorage.getItem('music_theme') || 'dark') === 'system') {
+            applyThemeColors(_themeMql.matches ? 'dark' : 'light');
+            _highlightThemeBtns('system');
+          }
+        };
+        if (_themeMql.addEventListener) _themeMql.addEventListener('change', onSysChange);
+        else if (_themeMql.addListener) _themeMql.addListener(onSysChange);
+      }
     })();
-    function toggleTheme() {
-      const current = localStorage.getItem('theme') || 'dark';
-      const next = current === 'dark' ? 'light' : 'dark';
-      applyTheme(next);
+
+    function setThemeMode(mode) {
+      localStorage.setItem('music_theme', mode);
+      applyThemeMode(mode);
     }
-    function applyTheme(mode) {
-      const el = document.getElementById('themeToggle').querySelector('span:last-child');
-      const icon = document.getElementById('themeToggle').querySelector('span:first-child');
-      localStorage.setItem('theme', mode);
-      applyThemeColors(mode);
-      if (mode === 'light') { el.textContent = '浅色模式'; icon.textContent = '🌙'; }
-      else { el.textContent = '深色模式'; icon.textContent = '☀️'; }
+
+    function applyThemeMode(mode) {
+      _highlightThemeBtns(mode);
+      if (mode === 'system') {
+        var isDark = _themeMql ? _themeMql.matches : true;
+        applyThemeColors(isDark ? 'dark' : 'light');
+      } else {
+        applyThemeColors(mode);
+      }
     }
+
+    function _highlightThemeBtns(mode) {
+      ['Dark', 'Light', 'System'].forEach(function(name) {
+        var btn = document.getElementById('themeBtn' + name);
+        if (btn) btn.style.borderColor = (name.toLowerCase() === mode) ? 'var(--primary-start)' : 'var(--border)';
+      });
+    }
+
     function applyThemeColors(mode) {
+      var accent = localStorage.getItem('music_accent') || 'purple';
+      var pal = _accentPalette[accent] || _accentPalette.purple;
       if (mode === 'light') {
         document.documentElement.style.setProperty('--bg', '#f0f2f5');
         document.documentElement.style.setProperty('--card', '#ffffff');
         document.documentElement.style.setProperty('--border', '#d4d5d8');
         document.documentElement.style.setProperty('--fg', '#1a1a1a');
         document.documentElement.style.setProperty('--text-dim', '#666666');
-        document.documentElement.style.setProperty('--primary-start', '#4a6de5');
-        document.documentElement.style.setProperty('--primary-end', '#5b3ac4');
+        document.documentElement.style.setProperty('--primary-start', pal.start);
+        document.documentElement.style.setProperty('--primary-end', pal.end);
         document.documentElement.style.setProperty('--input-bg', '#f5f5f5');
         document.documentElement.style.setProperty('--input-border', '#d4d5d8');
         document.documentElement.style.setProperty('--song-card-bg', '#f8f9fa');
@@ -148,15 +185,36 @@ window.__APP_VERSION = "20260606-commercial-polish";
         document.documentElement.style.setProperty('--border', '#2a2a2a');
         document.documentElement.style.setProperty('--fg', '#e0e0e0');
         document.documentElement.style.setProperty('--text-dim', '#888888');
-        document.documentElement.style.setProperty('--primary-start', '#667eea');
-        document.documentElement.style.setProperty('--primary-end', '#764ba2');
+        document.documentElement.style.setProperty('--primary-start', pal.start);
+        document.documentElement.style.setProperty('--primary-end', pal.end);
         document.documentElement.style.setProperty('--input-bg', 'rgba(42, 42, 42, 0.5)');
         document.documentElement.style.setProperty('--input-border', '#2a2a2a');
         document.documentElement.style.setProperty('--song-card-bg', 'rgba(26, 26, 26, 0.6)');
         document.documentElement.style.setProperty('--song-card-border', 'rgba(42, 42, 42, 0.5)');
         document.documentElement.setAttribute('data-theme', 'dark');
       }
-      document.documentElement.setAttribute('data-theme', mode);
+    }
+
+    function setAccent(accent) {
+      localStorage.setItem('music_accent', accent);
+      applyAccent(accent);
+    }
+
+    function applyAccent(accent) {
+      // 高亮当前色板按钮
+      document.querySelectorAll('[data-accent]').forEach(function(btn) {
+        btn.style.borderColor = (btn.getAttribute('data-accent') === accent) ? 'var(--fg)' : 'transparent';
+      });
+      // 重新应用当前模式以更新 primary 颜色
+      var mode = localStorage.getItem('music_theme') || 'dark';
+      applyThemeMode(mode);
+    }
+
+    // 兼容旧 toggleTheme 调用
+    function toggleTheme() {
+      var current = localStorage.getItem('music_theme') || 'dark';
+      var next = current === 'dark' ? 'light' : 'dark';
+      setThemeMode(next);
     }
 
     // ===== 鎾斁鍣ㄩ潰鏉垮垏鎹?=====

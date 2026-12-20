@@ -15,6 +15,53 @@ from routes.common import _check_rate_limit, _get_user_id_from_request
 bp = Blueprint("downloads", __name__)
 
 
+# ===== B-8 下载格式/音质/信息 =====
+@bp.route("/api/download/format")
+def api_download_format():
+    """可选下载格式（音频/视频）与音质枚举；供前端下载对话框展示"""
+    rate_err = _check_rate_limit()
+    if rate_err: return rate_err
+    return jsonify({
+        "formats": [
+            {"id": "mp3", "name": "MP3 音频", "type": "audio"},
+            {"id": "mp4", "name": "MP4 视频", "type": "video"},
+        ],
+        "qualities": [
+            {"id": "64k", "name": "流畅 64kbps"},
+            {"id": "128k", "name": "标准 128kbps"},
+            {"id": "192k", "name": "高清 192kbps"},
+            {"id": "320k", "name": "极高 320kbps"},
+        ],
+    })
+
+
+@bp.route("/api/download/info")
+def api_download_info():
+    """查询歌曲时长/可用尺寸信息（供下载前预览）"""
+    rate_err = _check_rate_limit()
+    if rate_err: return rate_err
+    song_id = request.args.get("song_id", "")
+    if not song_id:
+        return jsonify({"error": "缺少 song_id"}), 400
+    try:
+        from yt_dlp import YoutubeDL
+    except Exception:
+        return jsonify({"song_id": song_id, "available": False, "error": "下载组件缺失"})
+    url = "https://www.bilibili.com/video/" + song_id.replace("bilibili_", "") if song_id.startswith("bilibili_") else song_id
+    try:
+        with YoutubeDL({"quiet": True, "no_warnings": True, "skip_download": True}) as ydl:
+            info = ydl.extract_info(url, download=False)
+        return jsonify({
+            "song_id": song_id,
+            "available": True,
+            "title": info.get("title", ""),
+            "duration": info.get("duration", 0),
+            "formats": [f.get("format_id", "") for f in info.get("formats", [])][:10],
+        })
+    except Exception as e:
+        return jsonify({"song_id": song_id, "available": False, "error": str(e)[:200]})
+
+
 # ===== 下载端点 =====
 @bp.route("/api/download", methods=["GET", "POST"])
 def api_download():
@@ -26,19 +73,20 @@ def api_download():
     song_id = request.args.get("song_id", "")
     title = request.args.get("title", "")
     dl_type = request.args.get("type", "mp3")
+    quality = request.args.get("quality", "192")
     if not platform or not song_id:
         return jsonify({"error": "Missing platform or song_id"}), 400
     if platform != "bilibili":
         return jsonify({"error": "不支持的平台"}), 400
 
     if dl_type == "mp3":
-        return _download_via_ytdlp(song_id, title, is_video=False)
+        return _download_via_ytdlp(song_id, title, is_video=False, quality=quality)
     if dl_type == "mp4":
         return _download_via_ytdlp(song_id, title, is_video=True)
     return jsonify({"error": "不支持的下载类型"}), 400
 
 
-def _download_via_ytdlp(song_id: str, title: str, is_video: bool = False):
+def _download_via_ytdlp(song_id: str, title: str, is_video: bool = False, quality: str = "192"):
     try:
         from yt_dlp import YoutubeDL
     except Exception as e:
@@ -78,11 +126,15 @@ def _download_via_ytdlp(song_id: str, title: str, is_video: bool = False):
             "consoletitle": True,
         })
     else:
+        # B-8: 音质白名单，防注入；默认 192k
+        _q = str(quality)
+        if _q not in ("64", "128", "192", "320"):
+            _q = "192"
         ydl_opts.update({
             "format": "bestaudio/best",
             "outtmpl": os.path.join(MP4_TMP_DIR, f"{song_id}.%(ext)s"),
             "postprocessors": [
-                {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}
+                {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": _q}
             ],
         })
     safe_title = (title or song_id).replace(" ", "_")

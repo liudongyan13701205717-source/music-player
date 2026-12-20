@@ -55,8 +55,20 @@
         </div>
 
       </div>
-      <div class="theme-toggle" onclick="toggleTheme()" id="themeToggle">
-        <span>🌙</span><span>深色模式</span>
+      <!-- B-5 主题选择器：模式 + 色板 -->
+      <div class="theme-section" style="padding:8px 12px;">
+        <div style="display:flex;gap:4px;margin-bottom:8px;">
+          <button onclick="setThemeMode('dark')" id="themeBtnDark" title="深色" style="flex:1;padding:4px 0;background:var(--card);border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:0.75rem;color:var(--fg);">🌙</button>
+          <button onclick="setThemeMode('light')" id="themeBtnLight" title="浅色" style="flex:1;padding:4px 0;background:var(--card);border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:0.75rem;color:var(--fg);">☀️</button>
+          <button onclick="setThemeMode('system')" id="themeBtnSystem" title="跟随系统" style="flex:1;padding:4px 0;background:var(--card);border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:0.75rem;color:var(--fg);">💻</button>
+        </div>
+        <div style="display:flex;gap:6px;justify-content:center;">
+          <button onclick="setAccent('purple')" data-accent="purple" title="默认紫" style="width:18px;height:18px;border-radius:50%;background:linear-gradient(135deg,#667eea,#764ba2);border:2px solid transparent;cursor:pointer;"></button>
+          <button onclick="setAccent('cherry')" data-accent="cherry" title="樱粉" style="width:18px;height:18px;border-radius:50%;background:linear-gradient(135deg,#f093fb,#f5576c);border:2px solid transparent;cursor:pointer;"></button>
+          <button onclick="setAccent('lime')" data-accent="lime" title="青柠" style="width:18px;height:18px;border-radius:50%;background:linear-gradient(135deg,#43e97b,#38f9d7);border:2px solid transparent;cursor:pointer;"></button>
+          <button onclick="setAccent('sky')" data-accent="sky" title="天蓝" style="width:18px;height:18px;border-radius:50%;background:linear-gradient(135deg,#4facfe,#00f2fe);border:2px solid transparent;cursor:pointer;"></button>
+          <button onclick="setAccent('amber')" data-accent="amber" title="琥珀" style="width:18px;height:18px;border-radius:50%;background:linear-gradient(135deg,#f6d365,#fda085);border:2px solid transparent;cursor:pointer;"></button>
+        </div>
       </div>
       <!-- 播放器（左右滑动切换）-->
       <div class="player-capsule">
