@@ -22,10 +22,11 @@
     <!-- 左栏 -->
     <div class="sidebar">
       <div class="logo">♪ 音乐聚合</div>
-      <div class="search-section">
-        <input class="search-box" id="searchBox" type="text" placeholder="搜索歌曲、歌手..." />
+      <div class="search-section" style="position:relative;">
+        <input class="search-box" id="searchBox" type="text" placeholder="搜索歌曲、歌手..." autocomplete="off" />
         <div class="search-hint">按 Enter 搜索</div>
-
+        <!-- B-4 搜索历史/联想下拉 -->
+        <div id="searchSuggest" style="display:none;position:absolute;left:0;right:0;z-index:950;background:var(--card);border:1px solid var(--border);border-radius:10px;margin-top:4px;max-height:260px;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,0.25);"></div>
       </div>
       <!-- 本机数据标识（无账号体系，个人数据按设备ID存储） -->
       <div class="user-section">

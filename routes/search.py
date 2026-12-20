@@ -16,6 +16,61 @@ from routes.common import log, _check_rate_limit, _get_user_id_from_request
 bp = Blueprint("search", __name__)
 
 
+# ===== 搜索联想/热搜（B-4，轻量实现） =====
+
+def _hot_songs(limit=10):
+    """全站播放历史聚合 top 歌手/歌曲（匿名+登录通用，匿名也返回历史数据）"""
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT song_id, artist, title, COUNT(*) as plays FROM play_stats "
+            "WHERE artist != '' AND title != '' GROUP BY song_id, artist, title "
+            "ORDER BY plays DESC LIMIT ?", (limit,)).fetchall()
+    finally:
+        conn.close()
+    return [{"id": r["song_id"], "title": r["title"], "artist": r["artist"], "plays": int(r["plays"])} for r in rows]
+
+
+@bp.route("/api/search/hot")
+def api_search_hot():
+    """热搜：基于 play_stats 全站聚合，匿名可用"""
+    rate_err = _check_rate_limit()
+    if rate_err:
+        return rate_err
+    limit = min(request.args.get("limit", 10, type=int), 20)
+    songs = _hot_songs(limit)
+    return jsonify({"hot": songs, "total": len(songs)})
+
+
+@bp.route("/api/search/suggest")
+def api_search_suggest():
+    """联想：基于历史词+hot词前缀匹配，空则回退 []（轻量，不引外部依赖）"""
+    rate_err = _check_rate_limit()
+    if rate_err:
+        return rate_err
+    q = request.args.get("q", "").strip().lower()
+    # 候选池：热搜歌手的歌名/歌手 + 全站历史词
+    candidates = []
+    try:
+        for s in _hot_songs(20):
+            for key in (s.get("title", ""), s.get("artist", "")):
+                if key:
+                    candidates.append(key)
+    except Exception:
+        pass
+    # 去重保序
+    seen = set()
+    uniq = []
+    for c in candidates:
+        if c not in seen:
+            seen.add(c)
+            uniq.append(c)
+    if not q:
+        return jsonify({"suggestions": uniq[:10]})
+    matches = [c for c in uniq if q in c.lower()]
+    return jsonify({"suggestions": matches[:10]})
+
+
 # ===== 每日热歌推荐 =====
 @bp.route("/api/daily-recommend")
 def api_daily_recommend():

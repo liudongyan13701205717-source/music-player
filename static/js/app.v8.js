@@ -211,6 +211,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
     function performSearch() {
       const q = document.getElementById('searchBox').value.trim();
       if (!q) return;
+      saveSearchHistory(q);
       state._searched = true;
       state.searchResults = [];
       document.getElementById('songList').innerHTML = '<div class="empty-state"><span class="icon">🔍</span><p>正在搜索并过滤不可播放歌曲...</p><p style="font-size:12px;color:var(--text-dim);margin-top:6px">首次搜索会慢一点，后续同类结果会走缓存</p></div>';
@@ -235,8 +236,70 @@ window.__APP_VERSION = "20260606-commercial-polish";
       });
     }
     document.getElementById('searchBox').addEventListener('keydown', e => {
-      if (e.key === 'Enter') performSearch();
+      if (e.key === 'Enter') { performSearch(); hideSearchSuggest(); }
     });
+
+    // ===== B-4 搜索历史 + 联想下拉 =====
+    function loadSearchHistory() {
+      try { return JSON.parse(localStorage.getItem('search_history') || '[]'); } catch(e) { return []; }
+    }
+    function saveSearchHistory(q) {
+      var h = loadSearchHistory().filter(function(x) { return x !== q; });
+      h.unshift(q);
+      if (h.length > 20) h = h.slice(0, 20);
+      localStorage.setItem('search_history', JSON.stringify(h));
+    }
+    function showSearchSuggest() {
+      var box = document.getElementById('searchBox');
+      var panel = document.getElementById('searchSuggest');
+      if (!box || !panel) return;
+      var q = box.value.trim();
+      var html = '';
+      if (!q) {
+        var h = loadSearchHistory();
+        if (h.length > 0) {
+          html += '<div style="padding:6px 12px;font-size:0.72rem;color:var(--text-dim);display:flex;justify-content:space-between;">搜索历史<button onclick="clearSearchHistory()" style="background:transparent;border:none;color:var(--text-dim);cursor:pointer;font-size:0.7rem;">清空</button></div>';
+          h.forEach(function(item) {
+            html += '<div onclick="pickSuggest(\'' + item.replace(/'/g, "\\'") + '\')" style="padding:8px 12px;cursor:pointer;font-size:0.85rem;border-top:1px solid var(--border);">🕒 ' + escapeHtml(item) + '</div>';
+          });
+        } else {
+          html = '<div style="padding:10px 12px;font-size:0.78rem;color:var(--text-dim);">暂无搜索历史</div>';
+        }
+      }
+      apiFetch(API + '/search/suggest?q=' + encodeURIComponent(q)).then(r => r.json()).then(function(d) {
+        var sg = (d && d.suggestions) || [];
+        sg.forEach(function(s) {
+          html += '<div onclick="pickSuggest(\'' + String(s).replace(/'/g, "\\'") + '\')" style="padding:8px 12px;cursor:pointer;font-size:0.85rem;border-top:1px solid var(--border);">🔍 ' + escapeHtml(s) + '</div>';
+        });
+        panel.innerHTML = html;
+        panel.style.display = html ? 'block' : 'none';
+      }).catch(function() { panel.style.display = 'none'; });
+    }
+    function hideSearchSuggest() {
+      var panel = document.getElementById('searchSuggest');
+      if (panel) setTimeout(function() { panel.style.display = 'none'; }, 150);
+    }
+    function pickSuggest(q) {
+      var box = document.getElementById('searchBox');
+      if (box) box.value = q;
+      hideSearchSuggest();
+      performSearch();
+    }
+    function clearSearchHistory() {
+      localStorage.removeItem('search_history');
+      showSearchSuggest();
+    }
+    var _searchBox = document.getElementById('searchBox');
+    _searchBox.addEventListener('focus', showSearchSuggest);
+    _searchBox.addEventListener('input', showSearchSuggest);
+    _searchBox.addEventListener('blur', hideSearchSuggest);
+
+    function formatDuration(sec) {
+      sec = sec || 0;
+      var m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+      return m + ':' + (s < 10 ? '0' + s : s);
+    }
+
 
     // ===== 娓叉煋姝屾洸鍒楄〃 =====
     function renderSongs(songs) {
@@ -738,6 +801,33 @@ window.__APP_VERSION = "20260606-commercial-polish";
     }
     // ===== 鍏ㄧ珯鎺掕姒?=====
     // ===== 我的音乐（个人最常播放 + 最近播放） =====
+    function renderMyStatsCards(d) {
+      var total = d.total_plays || 0;
+      var dur = d.total_duration_sec || 0;
+      var artists = (d.top_artists || []).slice(0, 3);
+      var trends = d.trends || { d7: 0, d30: 0 };
+      function fmtDur(sec) {
+        if (sec < 60) return Math.round(sec) + '秒';
+        var m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+        if (m < 60) return m + '分' + (s ? s + '秒' : '');
+        var h = Math.floor(m / 60); m = m % 60;
+        return h + '时' + (m ? m + '分' : '');
+      }
+      var artistLine = artists.length > 0
+        ? artists.map(function(a, i) { return (i + 1) + '. ' + escapeHtml(a.artist) + ' (' + a.plays + '次)'; }).join('<br>')
+        : '暂无';
+      return '<div style="background:linear-gradient(135deg,rgba(102,126,234,0.12),rgba(118,75,162,0.12));border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:14px;">' +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:10px;text-align:center;">' +
+        '<div><div style="font-size:1.5rem;font-weight:700;color:var(--primary-start);">' + total + '</div><div style="font-size:0.72rem;color:var(--text-dim);margin-top:2px;">总播放</div></div>' +
+        '<div><div style="font-size:1.5rem;font-weight:700;color:var(--primary-start);">' + fmtDur(dur) + '</div><div style="font-size:0.72rem;color:var(--text-dim);margin-top:2px;">总时长</div></div>' +
+        '<div><div style="font-size:0.78rem;font-weight:600;line-height:1.5;">' + artistLine + '</div><div style="font-size:0.72rem;color:var(--text-dim);margin-top:2px;">最爱歌手</div></div>' +
+        '</div>' +
+        '<div style="display:flex;gap:14px;margin-top:10px;justify-content:center;font-size:0.74rem;color:var(--text-dim);">' +
+        '<span>近7天 <b style="color:var(--fg)">' + (trends.d7 || 0) + '</b> 次</span>' +
+        '<span>近30天 <b style="color:var(--fg)">' + (trends.d30 || 0) + '</b> 次</span>' +
+        '</div></div>';
+    }
+
     function loadMyMusic() {
       document.getElementById('sectionTitle').textContent = '我的音乐';
       var songList = document.getElementById('songList');
@@ -747,15 +837,18 @@ window.__APP_VERSION = "20260606-commercial-polish";
         return r.json();
       }).then(d => {
         var top = d.top || [], recent = d.recent || [];
+        var statsHtml = renderMyStatsCards(d);
         if (top.length === 0 && recent.length === 0) {
-          songList.innerHTML = '<div class="empty-state"><span class="icon">🎧</span><p>还没有播放记录<br>播放歌曲后，这里会出现你的常听榜单和最近播放</p></div>';
+          songList.innerHTML = statsHtml + '<div class="empty-state"><span class="icon">🎧</span><p>还没有播放记录<br>播放歌曲后，这里会出现你的常听榜单和最近播放</p></div>';
           return;
         }
         state.myMusicList = top.concat(recent);
         state.searchResults = state.myMusicList;
         renderSongs(state.myMusicList);
-        // 在渲染结果中插入分区标题（renderSongs先清空再按序追加卡片，前面可能有多选工具条）
+        // 在渲染结果顶部插入统计卡片
         var list = document.getElementById('songList');
+        if (statsHtml) list.insertAdjacentHTML('afterbegin', statsHtml);
+        // 在渲染结果中插入分区标题（renderSongs先清空再按序追加卡片，前面可能有多选工具条）
         var offset = list.children.length - state.myMusicList.length;
         if (offset < 0) offset = 0;
         function header(text) {

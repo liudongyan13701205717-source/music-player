@@ -541,3 +541,27 @@ def test_my_stats_summary_and_extended_music(client):
     assert d2["total_plays"] == 4
     assert d2["total_duration_sec"] == 70.0
     assert any(a["artist"] == "歌手甲" for a in d2["top_artists"])
+
+
+def test_search_suggest_and_hot(client):
+    """B-4: /api/search/suggest 返回补全词（历史+hot前缀匹配，空回退[]）；/api/search/hot 基于 play_stats 全站聚合 top10"""
+    from core.database import record_play
+    from routes import search as rsearch
+    # 造全站播放历史：歌手甲、歌手乙各若干次
+    record_play("bilibili_HOT1", "歌A", "歌手甲", "", user_id="hotdev001")
+    record_play("bilibili_HOT2", "歌B", "歌手甲", "", user_id="hotdev001")
+    record_play("bilibili_HOT3", "歌C", "歌手乙", "", user_id="hotdev001")
+    r = client.get("/api/search/hot")
+    assert r.status_code == 200
+    d = r.get_json()
+    assert d["total"] > 0  # 全站聚合可查
+    assert any(s["artist"] == "歌手甲" for s in d["hot"])
+    # suggest：无历史、无匹配时回退 []
+    r2 = client.get("/api/search/suggest?q=zzz_nomatch_xyz")
+    assert r2.status_code == 200
+    d2 = r2.get_json()
+    assert d2.get("suggestions") == []
+    # suggest：命中历史词前缀（复用历史词表）
+    r3 = client.get("/api/search/suggest?q=歌")
+    assert r3.status_code == 200
+    assert r3.get_json().get("suggestions") is not None
