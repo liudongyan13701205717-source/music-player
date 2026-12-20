@@ -318,6 +318,12 @@ window.__APP_VERSION = "20260606-commercial-polish";
         favBtn.classList.toggle('fav-active', isFav);
         favBtn.onclick = () => toggleFavorite(song, favBtn);
         actions.appendChild(favBtn);
+        const plBtn = document.createElement('button');
+        plBtn.className = 'action-btn';
+        plBtn.textContent = '📁 歌单';
+        plBtn.onclick = () => addSongToPlaylist({ id: song._bvid ? 'bilibili_' + song._bvid : song.id, title: song.title || '', artist: song.artist || '', cover_url: song.cover_url || '', duration: song.duration || 0 });
+        plBtn.style.display = state.multiSelectMode ? 'none' : '';
+        actions.appendChild(plBtn);
         card.appendChild(actions);
     // 澶氶€夋ā寮忎笅鐐瑰嚮鍗＄墖鍒囨崲閫夋嫨
         if (state.multiSelectMode) {
@@ -1194,7 +1200,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
       var titleMap = {
         search: '搜索结果',
         mymusic: '我的音乐',
-        favorites: '我的收藏'
+        favorites: '我的收藏',
+        playlists: '我的歌单'
       };
       var st = document.getElementById('sectionTitle');
       if (st && titleMap[view]) st.textContent = titleMap[view];
@@ -1207,6 +1214,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
         loadFavorites();
       } else if (view === 'mymusic') {
         loadMyMusic();
+      } else if (view === 'playlists') {
+        loadPlaylists();
       } else if (view === 'search') {
         songList.innerHTML = '<div class="empty-state"><span class="icon">🎵</span><p>输入关键词开始搜索</p></div>';
         // The search page only shows results when actually searched (triggered by search box input)
@@ -1222,6 +1231,113 @@ window.__APP_VERSION = "20260606-commercial-polish";
     }
 
     // ===== 涓嬭浇 =====
+    // ===== B-1 我的歌单 =====
+    function loadPlaylists() {
+      document.getElementById('sectionTitle').textContent = '我的歌单';
+      var songList = document.getElementById('songList');
+      songList.innerHTML = '<div class="empty-state"><span class="icon">📁</span><p>加载歌单中...</p></div>';
+      apiFetch(API + '/playlists').then(r => r.json()).then(d => {
+        var pls = (d && d.playlists) || [];
+        var html = '<div style="display:flex;gap:10px;justify-content:flex-end;margin-bottom:10px">' +
+          '<button onclick="createPlaylistPrompt()" style="padding:6px 16px;background:linear-gradient(135deg,var(--primary-start),var(--primary-end));color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:0.8rem">➕ 新建歌单</button></div>';
+        if (pls.length === 0) {
+          html += '<div class="empty-state"><span class="icon">💿</span><p>还没有歌单<br>点击上方"新建歌单"创建</p></div>';
+          songList.innerHTML = html;
+          return;
+        }
+        html += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px">';
+        pls.forEach(function(p) {
+          html += '<div style="background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px;cursor:pointer" onclick="openPlaylist(' + p.id + ')">' +
+            '<div style="font-size:2rem;text-align:center">📁</div>' +
+            '<div style="font-weight:600;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + escapeHtml(p.name) + '</div>' +
+            '<div style="font-size:0.78rem;color:var(--text-dim);margin-top:4px">' + (p.song_count || 0) + ' 首</div>' +
+            '<div style="display:flex;gap:6px;margin-top:10px">' +
+            '<button onclick="event.stopPropagation();renamePlaylistPrompt(' + p.id + ',\'' + escapeHtml(p.name).replace(/'/g, "\\'") + '\')" style="flex:1;padding:4px 0;background:transparent;border:1px solid var(--border);border-radius:6px;color:var(--fg);cursor:pointer;font-size:0.72rem">重命名</button>' +
+            '<button onclick="event.stopPropagation();deletePlaylistConfirm(' + p.id + ')" style="flex:1;padding:4px 0;background:transparent;border:1px solid #f44336;border-radius:6px;color:#f44336;cursor:pointer;font-size:0.72rem">删除</button>' +
+            '</div></div>';
+        });
+        html += '</div>';
+        songList.innerHTML = html;
+      }).catch(function() {
+        songList.innerHTML = '<div class="empty-state"><span class="icon">😩</span><p>歌单加载失败</p></div>';
+      });
+    }
+
+    function createPlaylistPrompt() {
+      var name = prompt('新歌单名称：');
+      if (!name || !name.trim()) return;
+      apiFetch(API + '/playlists', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.trim() }) })
+        .then(r => r.json()).then(function() { showToast('歌单已创建'); loadPlaylists(); }).catch(function() { showToast('创建失败'); });
+    }
+    function renamePlaylistPrompt(pid, current) {
+      var name = prompt('重命名歌单：', current);
+      if (!name || !name.trim() || name.trim() === current) return;
+      apiFetch(API + '/playlists/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: pid, name: name.trim() }) })
+        .then(r => r.json()).then(function() { showToast('已重命名'); loadPlaylists(); }).catch(function() { showToast('重命名失败'); });
+    }
+    function deletePlaylistConfirm(pid) {
+      if (!confirm('确定删除这个歌单？其中的歌曲不会被删除。')) return;
+      apiFetch(API + '/playlists/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: pid }) })
+        .then(r => r.json()).then(function() { showToast('歌单已删除'); loadPlaylists(); }).catch(function() { showToast('删除失败'); });
+    }
+
+    var _currentPlaylistId = null;
+    function openPlaylist(pid) {
+      _currentPlaylistId = pid;
+      document.getElementById('sectionTitle').textContent = '歌单详情';
+      var songList = document.getElementById('songList');
+      songList.innerHTML = '<div class="empty-state"><span class="icon">📁</span><p>加载中...</p></div>';
+      var backBar = '<div style="display:flex;gap:8px;margin-bottom:10px">' +
+        '<button onclick="switchView(\'playlists\')" style="padding:6px 12px;background:transparent;border:1px solid var(--border);border-radius:6px;color:var(--fg);cursor:pointer;font-size:0.78rem">← 返回歌单列表</button></div>';
+      apiFetch(API + '/playlists/' + pid).then(r => r.json()).then(function(d) {
+        var songs = (d && d.songs) || [];
+        if (songs.length === 0) {
+          songList.innerHTML = backBar + '<div class="empty-state"><span class="icon">🎵</span><p>歌单为空<br>在搜索或收藏中把歌曲"添加到歌单"</p></div>';
+          return;
+        }
+        var html = backBar;
+        songs.forEach(function(s, i) {
+          html += '<div class="song-card"><img class="song-cover" src="' + (fixCoverUrl(s.cover_url) || '') + '" onerror="this.style.opacity=0.2" />' +
+            '<div class="song-info"><div class="song-title">' + escapeHtml(s.title || s.song_id) + '</div><div class="song-artist">' + escapeHtml(s.artist || '') + '</div></div>' +
+            '<div class="song-actions">' +
+            (i > 0 ? '<button class="action-btn" onclick="playlistMove(' + pid + ',' + i + ',-1)">↑上移</button>' : '') +
+            (i < songs.length - 1 ? '<button class="action-btn" onclick="playlistMove(' + pid + ',' + i + ',1)">↓下移</button>' : '') +
+            '<button class="action-btn" onclick="playlistRemoveSong(' + pid + ',\'' + escapeHtml(s.song_id).replace(/'/g, "\\'") + '\')">✕移除</button>' +
+            '</div></div>';
+        });
+        songList.innerHTML = html;
+      }).catch(function() {
+        songList.innerHTML = backBar + '<div class="empty-state"><span class="icon">😩</span><p>歌单加载失败</p></div>';
+      });
+    }
+    function playlistMove(pid, index, dir) {
+      apiFetch(API + '/playlists/' + pid).then(r => r.json()).then(function(d) {
+        var ids = (d.songs || []).map(function(s) { return s.song_id; });
+        var j = index + dir;
+        if (j < 0 || j >= ids.length) return;
+        var tmp = ids[index]; ids[index] = ids[j]; ids[j] = tmp;
+        apiFetch(API + '/playlists/reorder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: pid, positions: ids }) })
+          .then(r => r.json()).then(function() { openPlaylist(pid); }).catch(function() { showToast('排序失败'); });
+      });
+    }
+    function playlistRemoveSong(pid, songId) {
+      apiFetch(API + '/playlists/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: pid, song_id: songId }) })
+        .then(r => r.json()).then(function() { openPlaylist(pid); }).catch(function() { showToast('移除失败'); });
+    }
+
+    // 歌曲卡片"添加到歌单"
+    function addSongToPlaylist(song) {
+      apiFetch(API + '/playlists').then(r => r.json()).then(function(d) {
+        var pls = (d && d.playlists) || [];
+        if (pls.length === 0) { showToast('还没有歌单，请先在"我的歌单"新建'); return; }
+        var pick = prompt('添加到哪个歌单？输入编号：\n' + pls.map(function(p, i) { return (i + 1) + '. ' + p.name; }).join('\n'));
+        var idx = parseInt(pick, 10) - 1;
+        if (isNaN(idx) || idx < 0 || idx >= pls.length) return;
+        apiFetch(API + '/playlists/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: pls[idx].id, song: song }) })
+          .then(r => r.json()).then(function() { showToast('已添加到 ' + pls[idx].name); }).catch(function() { showToast('添加失败'); });
+      });
+    }
+
     getDeviceId();
     maybeClaimDefault();
     // 能力标志：客户端版隐藏下载入口
