@@ -34,15 +34,6 @@ def _cleanup_test_dir():
     shutil.rmtree(_test_dir, ignore_errors=True)
 
 
-def _new_user(client):
-    email = f"flow_{uuid.uuid4().hex[:10]}@example.com"
-    r = client.post("/api/auth/register", json={"email": email, "password": "test123"})
-    assert r.status_code == 200
-    data = r.get_json()
-    assert data.get("success") is True
-    return email, data["user_id"], data["token"]
-
-
 @pytest.fixture(scope="session")
 def admin_token():
     c = app.test_client()
@@ -51,39 +42,9 @@ def admin_token():
     return r.get_json()["token"]
 
 
-def _auth(token):
-    return {"Authorization": f"Bearer {token}"}
-
-
-# ===== 认证链路 =====
-def test_register_login_status(client):
-    email, user_id, token = _new_user(client)
-    assert user_id
-    assert token
-    r = client.get("/api/auth/status", headers=_auth(token))
-    data = r.get_json()
-    assert data["logged_in"] is True
-    assert data["email"] == email
-    r = client.post("/api/auth/login", json={"email": email, "password": "test123"})
-    data = r.get_json()
-    assert data["success"] is True
-    assert data["token"]
-
-
-def test_login_wrong_password(client):
-    r = client.post("/api/auth/login", json={"email": "nobody@example.com", "password": "wrong"})
-    assert r.status_code == 401
-    assert r.get_json()["success"] is False
-
-
 def test_vip_endpoint_removed(client):
     r = client.get("/api/vip/status")
     assert r.status_code == 404
-
-
-def test_favorites_requires_login(client):
-    r = client.get("/api/favorites")
-    assert r.status_code == 401
 
 
 # ===== 管理端 =====
@@ -107,35 +68,34 @@ def test_admin_stats_and_search_health(client, admin_token):
     assert isinstance(data["failure_rate"], (int, float))
 
 
-# ===== 收藏链路 =====
+# ===== 收藏链路（设备ID分桶） =====
 def test_favorites_add_list_remove(client):
-    _, _, token = _new_user(client)
+    dev = {"X-Device-Id": "suitetest0001"}
     song = {"id": "bilibili_BV1test001", "title": "测试歌曲", "artist": "测试歌手",
             "platform": "bilibili", "play_url": "https://www.bilibili.com/video/BV1test001"}
-    r = client.post("/api/favorites/add", json={"song": song}, headers=_auth(token))
+    r = client.post("/api/favorites/add", json={"song": song}, headers=dev)
     assert r.get_json()["success"] is True
-    r = client.get("/api/favorites", headers=_auth(token))
+    r = client.get("/api/favorites", headers=dev)
     favs = r.get_json()["favorites"]
     assert any(f["id"] == song["id"] for f in favs)
-    r = client.post("/api/favorites/remove", json={"song_id": song["id"]}, headers=_auth(token))
+    r = client.post("/api/favorites/remove", json={"song_id": song["id"]}, headers=dev)
     assert r.get_json()["success"] is True
-    r = client.get("/api/favorites", headers=_auth(token))
+    r = client.get("/api/favorites", headers=dev)
     assert all(f["id"] != song["id"] for f in r.get_json()["favorites"])
 
 
-# ===== M3U 导出/导入链路 =====
+# ===== M3U 导出/导入链路（设备ID分桶） =====
 def test_m3u_export_import(client):
-    _, _, token = _new_user(client)
+    dev = {"X-Device-Id": "suitetest0002"}
     song = {"id": "bilibili_BV1test002", "title": "导入测试", "artist": "测试",
             "platform": "bilibili", "play_url": "https://www.bilibili.com/video/BV1test002"}
-    client.post("/api/favorites/add", json={"song": song}, headers=_auth(token))
-    r = client.get("/api/export/m3u", headers=_auth(token))
+    client.post("/api/favorites/add", json={"song": song}, headers=dev)
+    r = client.get("/api/export/m3u", headers=dev)
     assert r.status_code == 200
     assert r.data.startswith(b"#EXTM3U")
     assert b"BV1test002" in r.data
-
-    m3u_content = "#EXTM3U\n#EXTINF:180,导入歌手 - 导入歌曲\nhttps://www.bilibili.com/video/BV1importAAA\n"
-    r = client.post("/api/import/m3u", headers=_auth(token),
+    m3u_content = "#EXTM3U\n#EXTINF:180,寸入歌手 - 导入次成\nhttps://www.bilibili.com/video/BV1importAAA\n"
+    r = client.post("/api/import/m3u", headers=dev,
                     data={"file": (io.BytesIO(m3u_content.encode()), "playlist.m3u")},
                     content_type="multipart/form-data")
     data = r.get_json()
@@ -164,11 +124,6 @@ def test_anonymous_play_url_allowed(client):
     r = client.post("/api/player/url", json={"song": song})
     assert r.status_code == 200
     assert r.get_json()["url"] == song["play_url"]
-
-
-def test_download_requires_login(client):
-    r = client.get("/api/download?platform=bilibili&song_id=BV1x&type=mp3")
-    assert r.status_code == 401
 
 
 # ===== 路径冻结适配 + 能力标志 =====
@@ -246,15 +201,15 @@ def test_top_charts_removed(client):
 
 def test_my_music_top_and_recent(client):
     from core.database import record_play
-    _, _, token = _new_user(client)
-    uid = str(_my_uid(token))
+    dev = {"X-Device-Id": "suitetest0003"}
+    uid = "suitetest0003"
     # A 播3次，C 播2次，B 播1次；最后一次播的是A
     record_play("bilibili_BVA1", "歌曲A", "歌手甲", "", user_id=uid)
     record_play("bilibili_BVC1", "歌曲C", "歌手丙", "", user_id=uid)
     record_play("bilibili_BVA1", "歌曲A", "歌手甲", "", user_id=uid)
     record_play("bilibili_BVB1", "歌曲B", "歌手乙", "", user_id=uid)
     record_play("bilibili_BVA1", "歌曲A", "歌手甲", "", user_id=uid)
-    r = client.get("/api/my/music", headers=_auth(token))
+    r = client.get("/api/my/music", headers=dev)
     assert r.status_code == 200
     d = r.get_json()
     assert [s["id"] for s in d["top"]][:2] == ["bilibili_BVA1", "bilibili_BVC1"]  # 3次>2次>1次
@@ -262,16 +217,6 @@ def test_my_music_top_and_recent(client):
     assert d["top"][0]["rank"] == 1
     assert d["recent"][0]["id"] == "bilibili_BVA1"  # 最近一次是A
     assert d["recent"][0]["last_played"]
-
-
-def _my_uid(token):
-    from core.database import get_db
-    conn = get_db()
-    try:
-        row = conn.execute("SELECT user_id FROM sessions WHERE token=?", (token,)).fetchone()
-        return row[0]
-    finally:
-        conn.close()
 
 
 # ===== 静态资源镜像（客户端更新后必须同步） =====
@@ -307,17 +252,6 @@ def test_mirror_syncs_changed_and_extras():
 
 
 # ===== 数据库层免费化 =====
-def test_verify_password_legacy_sha256():
-    """旧SHA256哈希用户登录不因缺import而NameError"""
-    import hashlib
-    from core.database import _verify_password
-    sha = hashlib.sha256("test123".encode()).hexdigest()
-    assert _verify_password("test123", sha) is True
-    assert _verify_password("wrong", sha) is False
-    # NEED_RESET 前缀（迁移中间态）也不抛异常
-    assert _verify_password("test123", "NEED_RESET:" + sha) is True
-
-
 def test_index_html_scripts_exist():
     """index.html 引用的静态脚本必须真实存在（本地运行不404）"""
     import re
@@ -329,21 +263,22 @@ def test_index_html_scripts_exist():
         assert os.path.exists(path), f"引用的静态文件不存在: {src}"
 
 
-def test_admin_users_no_vip_table(client, admin_token):
+def test_admin_users_endpoint_removed(client, admin_token):
     r = client.get("/api/admin/users", headers={"X-Admin-Token": admin_token})
-    assert r.status_code == 200
-    assert isinstance(r.get_json()["users"], list)
+    assert r.status_code == 404
 
 
-def test_register_no_free_vip(client):
-    email, user_id, token = _new_user(client)
+def test_user_auth_tables_gone(client):
     from core.database import get_db
     conn = get_db()
     try:
         tables = [row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
     finally:
         conn.close()
-    assert "vip" not in tables  # 新库不再建 vip 表（注册不送试用）
+    assert "users" not in tables
+    assert "login_attempts" not in tables
+    assert "verification_codes" not in tables
+    assert "vip" not in tables
 
 
 # ===== 无网络路径 + 安全 =====

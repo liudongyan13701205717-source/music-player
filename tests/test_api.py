@@ -29,40 +29,6 @@ def test_charts():
     r = requests.get(f"{BASE_URL}/api/charts?limit=5")
     assert r.status_code in (200, 403)
 
-def test_auth_status_no_session():
-    r = requests.get(f"{BASE_URL}/api/auth/status")
-    data = r.json()
-    assert data.get("logged_in") is False
-
-def test_register():
-    import random
-    email = f"test_{random.randint(10000,99999)}@example.com"
-    r = requests.post(f"{BASE_URL}/api/auth/register", json={
-        "email": email, "password": "test123"
-    })
-    data = r.json()
-    assert data.get("success") is True
-
-def test_register_dup():
-    r = requests.post(f"{BASE_URL}/api/auth/register", json={
-        "email": "test_dup@example.com", "password": "test123"
-    })
-    r2 = requests.post(f"{BASE_URL}/api/auth/register", json={
-        "email": "test_dup@example.com", "password": "test123"
-    })
-    assert r2.json().get("success") is True  # 不泄露已注册
-
-def test_login_bad_password():
-    r = requests.post(f"{BASE_URL}/api/auth/login", json={
-        "email": "nobody@example.com", "password": "wrong"
-    })
-    data = r.json()
-    assert data.get("success") is False
-
-def test_vip_status_no_login():
-    r = requests.get(f"{BASE_URL}/api/vip/status")
-    assert r.status_code == 401
-
 def test_admin_api_no_token():
     r = requests.get(f"{BASE_URL}/api/admin/stats")
     assert r.status_code == 401
