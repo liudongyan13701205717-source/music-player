@@ -640,13 +640,122 @@ window.__APP_VERSION = "20260606-commercial-polish";
       if (prev < 0) prev = state.queue.length - 1;
       playAtIndex(prev);
     }
-    function toggleMode() {
-      state.playMode = (state.playMode + 1) % 3;
-      const icons = ['🔘', '🔣', '🔯'];
-      const names = ['随机', '顺序', '单曲'];
-      document.getElementById('btnMode').textContent = icons[state.playMode];
-      showToast('播放模式：' + names[state.playMode]);
+
+    // ===== B-6 播放进阶 =====
+    var _abLoop = { enabled: false, a: 0, b: 0 };
+    var _fadeStart = 0;
+
+    // 淡入淡出：rAF 渐变 300ms 切换音量
+    function fadeVolume(to, ms) {
+      to = to === undefined ? 0.8 : to;
+      var from = audio.volume;
+      var start = performance.now();
+      var dur = ms || 300;
+      var raf = null;
+      function step(t) {
+        var p = Math.min(1, (t - start) / dur);
+        var v = from + (to - from) * p;
+        audio.volume = v;
+        if (p < 1) {
+          raf = requestAnimationFrame(step);
+        } else {
+          audio.volume = to;
+        }
+      }
+      raf = requestAnimationFrame(step);
+      return function stopFade() { if (raf) cancelAnimationFrame(raf); };
     }
+
+    // A-B 循环：B 点到达时回跳 A
+    function setABLoop(on) {
+      _abLoop.enabled = !!on;
+      var bar = document.getElementById('abLoopBar');
+      if (bar) bar.style.display = _abLoop.enabled ? 'flex' : 'none';
+      var label = document.getElementById('abLabel');
+      if (label) label.textContent = _abLoop.enabled ? ('A=' + formatTime(_abLoop.a) + ' B=' + formatTime(_abLoop.b)) : '未设置';
+      var btn = document.getElementById('btnPlay');
+      if (btn) {
+        btn.textContent = _abLoop.enabled ? '⏸' : '▶';
+      }
+    }
+    function setABLoopPoint(kind) {
+      var t = audio.currentTime;
+      if (kind === 'a') { _abLoop.a = t; _abLoop.b = 0; }
+      else { _abLoop.b = t; _abLoop.a = Math.max(0, t - 5); }
+      setABLoop(true);
+    }
+    function clearABLoop() { setABLoop(false); }
+
+    // 增益增强：AudioContext + GainNode 串入 audio 流（一次性初始化）
+    var _gainCtx = null;
+    var _gainNode = null;
+    function initGainGraph() {
+      if (_gainNode) return true;
+      if (!window.AudioContext && !window.webkitAudioContext) return false;
+      try {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        _gainCtx = new AC();
+        var src = _gainCtx.createMediaElementSource(audio);
+        _gainNode = _gainCtx.createGain();
+        _gainNode.gain.value = 1.0;
+        src.connect(_gainNode);
+        _gainNode.connect(_gainCtx.destination);
+        return true;
+      } catch(e) {
+        _gainNode = null;
+        return false;
+      }
+    }
+    function applyGainPct(pct) {
+      // pct: 100~200 → gain 1.0~2.0
+      var lab = document.getElementById('gainLabel');
+      var ok = initGainGraph();
+      if (!ok) {
+        if (lab) lab.textContent = '100%';
+        return;
+      }
+      var g = Math.max(0.01, pct / 100);
+      _gainNode.gain.value = g;
+      if (lab) {
+        lab.textContent = Math.round(pct) + '%';
+        lab.style.color = pct > 150 ? '#e53e3e' : 'var(--text-dim)';
+      }
+      if (pct > 150 && lab && !lab._warned) {
+        lab._warned = true;
+        showToast('⚠️ 增益超过150%可能产生削波失真');
+      }
+    }
+
+    // 媒体键：play/pause/prev/next/seek（现状仅 metadata）
+    function setupMediaKeys() {
+      if (!('mediaSession' in navigator)) return;
+      navigator.mediaSession.setActionHandler('play', () => { if (!audio.paused) audio.play().catch(function(){}); });
+      navigator.mediaSession.setActionHandler('pause', () => { audio.pause(); });
+      navigator.mediaSession.setActionHandler('stop', () => { audio.pause(); });
+      navigator.mediaSession.setActionHandler('previoustrack', () => { playPrev(); });
+      navigator.mediaSession.setActionHandler('nexttrack', () => { playNext(); });
+      navigator.mediaSession.setActionHandler('seekbackward', () => { audio.currentTime = Math.max(0, audio.currentTime - 10); });
+      navigator.mediaSession.setActionHandler('seekforward', () => { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 10); });
+      // 同步 metadata
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: document.getElementById('nowTitle')?.textContent || '音乐',
+        artist: document.getElementById('nowArtist')?.textContent || '',
+        artwork: [{ src: document.getElementById('nowCover')?.src || '', sizes: '96x96', type: 'image/jpeg' }]
+      });
+    }
+
+    // 切歌/暂停/恢复淡入淡出统一入口
+    function fadeOnPlay() {
+      if (_fadeStop) _fadeStop();
+      _fadeStop = fadeVolume(_lastVol !== undefined ? _lastVol : 0.8, 300);
+    }
+    function fadeOnPause() {
+      if (_fadeStop) _fadeStop();
+      _lastVol = audio.volume || 0.8;
+      _fadeStop = fadeVolume(0.0, 300);
+    }
+    var _fadeStop = null;
+    var _lastVol = 0.8;
 
     // ===== 鏃堕棿鏇存柊 =====
     let isSeeking = false;
@@ -681,6 +790,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
     }
     document.getElementById('btnPlay').addEventListener('click', () => {
       if (!audio.src) { showToast('请先选择一首歌曲'); return; }
+      // B-6: 淡入淡出
+      if (audio.paused) { fadeOnPlay(); } else { fadeOnPause(); }
       togglePlay();
     });
     document.getElementById('btnNext').addEventListener('click', playNext);
@@ -699,6 +810,24 @@ window.__APP_VERSION = "20260606-commercial-polish";
     });
     // 睡眠定时器
     document.getElementById('btnSleep').addEventListener('click', cycleSleepTimer);
+    // B-6: A-B 循环
+    var _btnAB = document.getElementById('btnABLoop');
+    if (_btnAB) _btnAB.addEventListener('click', function() {
+      if (_abLoop.enabled) { setABLoop(false); } else { setABLoopPoint('a'); }
+    });
+    var _btnSetA = document.getElementById('btnSetA');
+    if (_btnSetA) _btnSetA.addEventListener('click', function() { setABLoopPoint('a'); });
+    var _btnSetB = document.getElementById('btnSetB');
+    if (_btnSetB) _btnSetB.addEventListener('click', function() { setABLoopPoint('b'); });
+    var _btnClearAB = document.getElementById('btnClearAB');
+    if (_btnClearAB) _btnClearAB.addEventListener('click', clearABLoop);
+    // B-6: 增益滑杆
+    var _gainSlider = document.getElementById('gainSlider');
+    if (_gainSlider) _gainSlider.addEventListener('input', function(e) {
+      applyGainPct(parseInt(e.target.value, 10) || 100);
+    });
+    // B-6: 媒体键初始化
+    setupMediaKeys();
     document.getElementById('btnLyrics').addEventListener('click', function() {
       var p = document.getElementById('lyricsPanel');
       if (!p) return;
@@ -743,8 +872,15 @@ window.__APP_VERSION = "20260606-commercial-polish";
       eqBars.classList.add('stopped');
       const vizEq = document.getElementById('vizEqBars');
       if (vizEq) vizEq.classList.add('stopped');
+      if (audio.currentTime > 0 && !audio.ended) _lastVol = _lastVol; // B-6: 暂停时音量已由调用方淡出
     });
     audio.addEventListener('timeupdate', updateTime);
+    // B-6: A-B 循环检测（独立监听，B点回跳）
+    audio.addEventListener('timeupdate', function() {
+      if (_abLoop.enabled && _abLoop.b > _abLoop.a && audio.currentTime >= _abLoop.b) {
+        audio.currentTime = _abLoop.a;
+      }
+    });
     audio.addEventListener('ended', () => {
       if (state.playMode === 2) {
         audio.currentTime = 0;

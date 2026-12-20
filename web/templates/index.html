@@ -100,10 +100,20 @@
               <button class="ctrl-btn" id="btnSpeed" title="倍速播放" style="font-size:0.72rem;min-width:34px">1x</button>
               <button class="ctrl-btn" id="btnSleep" title="睡眠定时器">😴</button>
               <button class="ctrl-btn" id="btnLyrics" title="歌词" style="font-size:0.72rem;min-width:34px">词</button>
+              <button class="ctrl-btn" id="btnABLoop" title="A-B 循环" style="font-size:0.72rem;min-width:34px">AB</button>
+            </div>
+            <div id="abLoopBar" style="display:none;align-items:center;gap:6px;padding:4px 0;font-size:0.72rem;">
+              <button class="ctrl-btn" id="btnSetA" title="设置A点" style="font-size:0.7rem;min-width:30px">A</button>
+              <span id="abLabel" style="color:var(--text-dim);min-width:70px;">未设置</span>
+              <button class="ctrl-btn" id="btnSetB" title="设置B点" style="font-size:0.7rem;min-width:30px">B</button>
+              <button class="ctrl-btn" id="btnClearAB" title="清除循环" style="font-size:0.7rem;min-width:30px">✕</button>
             </div>
             <div class="volume-row">
               <span class="icon">🔊</span>
               <input class="volume-slider" type="range" id="volumeSlider" min="0" max="100" value="80" />
+              <span class="icon" title="增益" style="margin-left:6px;">⚡</span>
+              <input class="volume-slider" type="range" id="gainSlider" min="100" max="200" value="100" step="5" style="width:70px;" />
+              <span id="gainLabel" style="font-size:0.7rem;color:var(--text-dim);min-width:34px;">100%</span>
             </div>
           </div>
           <!-- 面板2：音乐可视化 -->
