@@ -76,6 +76,7 @@ def init_db():
         title TEXT,
         artist TEXT,
         cover_url TEXT,
+        duration REAL DEFAULT 0.0,
         user_id TEXT DEFAULT 'default',
         played_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )""")
@@ -85,6 +86,11 @@ def init_db():
         c.execute("CREATE INDEX IF NOT EXISTS idx_favorites_user ON favorites(user_id, added_at)")
     except sqlite3.OperationalError:
         pass  # 旧库 favorites 表缺列时跳过（不影响主流程）
+    # 迁移：为旧数据库添加 play_stats.duration 列（B-3 播放统计扩展）
+    try:
+        c.execute("ALTER TABLE play_stats ADD COLUMN duration REAL DEFAULT 0.0")
+    except Exception:
+        pass  # 旧库无此列时跳过（不影响主流程）
     # === 下载软件库 ===
     c.execute("""CREATE TABLE IF NOT EXISTS downloads (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -314,14 +320,14 @@ def save_cached_lyrics(bvid, aid, title, artist, lyrics):
     finally:
         conn.close()
 
-def record_play(song_id, title="", artist="", cover_url="", user_id=None):
+def record_play(song_id, title="", artist="", cover_url="", duration=0.0, user_id=None):
     try:
         conn = get_db()
         uid = str(user_id) if user_id else "default"
         # 毫秒级时间戳：同秒内多次播放的先后顺序也可区分（CURRENT_TIMESTAMP只有秒级）
         played_at = datetime.datetime.now().isoformat(sep=" ", timespec="milliseconds")
-        conn.execute("INSERT INTO play_stats (song_id, title, artist, cover_url, user_id, played_at) VALUES (?,?,?,?,?,?)",
-            (song_id, title, artist, cover_url, uid, played_at))
+        conn.execute("INSERT INTO play_stats (song_id, title, artist, cover_url, duration, user_id, played_at) VALUES (?,?,?,?,?,?,?)",
+            (song_id, title, artist, cover_url, float(duration or 0), uid, played_at))
         conn.commit()
         conn.close()
     except:

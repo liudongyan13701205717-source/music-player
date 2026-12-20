@@ -62,7 +62,7 @@ def api_get_play_url():
         # 记录播放统计
         try:
             from core.database import record_play
-            record_play(song.get("id", ""), song.get("title", ""), song.get("artist", ""), user_id=user_id)
+            record_play(song.get("id", ""), song.get("title", ""), song.get("artist", ""), user_id=user_id, duration=song.get("duration", 0))
         except:
             pass
         return jsonify({"url": play_url})
@@ -82,7 +82,7 @@ def api_get_play_url():
             # 记录播放统计
             try:
                 from core.database import record_play
-                record_play(song.get("id", ""), song.get("title", ""), song.get("artist", ""), song.get("cover_url", ""), user_id=user_id)
+                record_play(song.get("id", ""), song.get("title", ""), song.get("artist", ""), song.get("cover_url", ""), user_id=user_id, duration=song.get("duration", 0))
             except:
                 pass
             return jsonify({"url": f"/api/stream/bilibili?bvid={bvid}"})

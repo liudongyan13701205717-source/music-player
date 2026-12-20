@@ -79,7 +79,15 @@ def api_my_music():
             s["favorited"] = s["id"] in fav_ids
     except Exception:
         pass
-    return jsonify({"top": top, "recent": recent})
+    # B-3: 追加播放统计字段（向后兼容，不改已有键）
+    try:
+        from routes.my import compute_my_stats
+        stats = compute_my_stats(user_id)
+        result = {"top": top, "recent": recent}
+        result.update(stats)
+    except Exception:
+        result = {"top": top, "recent": recent}
+    return jsonify(result)
 
 
 # ===== 搜索端点 =====

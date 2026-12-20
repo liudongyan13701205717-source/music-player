@@ -512,3 +512,32 @@ def test_lyrics_endpoint_cache_and_net(client, monkeypatch):
     assert r3.status_code == 200
     d3 = r3.get_json()
     assert d3["success"] is False and d3.get("msg")
+
+
+def test_my_stats_summary_and_extended_music(client):
+    """B-3: /api/my/stats/summary 汇总数字正确；/api/my/music 追加 total_plays/duration/top_artists（向后兼容）"""
+    from core.database import record_play
+    dev = {"X-Device-Id": "statsdev00001"}
+    uid = "statsdev00001"
+    # 总播放次数 = 4；时长求和 = 10+20+30 = 60；top artists: 甲2次, 乙1次, 丙1次
+    record_play("bilibili_SA1", "歌A", "歌手甲", "", duration=10.0, user_id=uid)
+    record_play("bilibili_SB1", "歌B", "歌手乙", "", duration=20.0, user_id=uid)
+    record_play("bilibili_SC1", "歌C", "歌手丙", "", duration=30.0, user_id=uid)
+    record_play("bilibili_SA1", "歌A", "歌手甲", "", duration=10.0, user_id=uid)
+    r = client.get("/api/my/stats/summary", headers=dev)
+    assert r.status_code == 200
+    d = r.get_json()
+    assert d["total_plays"] == 4
+    assert d["total_duration_sec"] == 70.0
+    assert d["top_artists"][0]["artist"] == "歌手甲"
+    assert d["top_artists"][0]["plays"] == 2
+    assert len(d["top_artists"]) <= 5
+    assert "d7" in d["trends"] and "d30" in d["trends"]
+    # /api/my/music 向后兼容：原有 top/recent 仍在，且新增三字段
+    r2 = client.get("/api/my/music", headers=dev)
+    assert r2.status_code == 200
+    d2 = r2.get_json()
+    assert "top" in d2 and "recent" in d2
+    assert d2["total_plays"] == 4
+    assert d2["total_duration_sec"] == 70.0
+    assert any(a["artist"] == "歌手甲" for a in d2["top_artists"])
