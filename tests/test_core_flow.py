@@ -578,3 +578,29 @@ def test_download_format_and_quality(client):
     assert r2.status_code == 200
     # info 可能因外网不可用而失败，但端点必须存在且返回 JSON
     assert isinstance(r2.get_json(), dict)
+
+
+def test_related_songs_from_play_stats(client):
+    """B-8: /api/related 基于 play_stats 同歌手聚合 top + 标题关键词匹配，排除自身，≤10，无结果回 []"""
+    from core.database import record_play
+    dev = "reldev001"
+    # 目标歌：歌手甲
+    record_play("bilibili_REL_T", "青花瓷", "歌手甲", "", user_id=dev)
+    # 同歌手两首（应命中）
+    record_play("bilibili_REL_A", "东风破", "歌手甲", "", user_id=dev)
+    record_play("bilibili_REL_B", "菊花台", "歌手甲", "", user_id=dev)
+    # 不同歌手（仅靠关键词不应盖过同歌手，且不含目标自身）
+    record_play("bilibili_REL_C", "夜曲", "歌手乙", "", user_id=dev)
+    r = client.get("/api/related?song_id=bilibili_REL_T")
+    assert r.status_code == 200
+    d = r.get_json()
+    songs = d.get("songs", d if isinstance(d, list) else [])
+    ids = [s["song_id"] for s in songs]
+    assert "bilibili_REL_T" not in ids  # 排除自身
+    assert "bilibili_REL_A" in ids and "bilibili_REL_B" in ids  # 同歌手命中
+    assert len(songs) <= 10
+    # 未知歌曲 → 空列表
+    r2 = client.get("/api/related?song_id=bilibili_UNKNOWN_XYZ")
+    assert r2.status_code == 200
+    d2 = r2.get_json()
+    assert (d2.get("songs") if isinstance(d2, dict) else d2) == []

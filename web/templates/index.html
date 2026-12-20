@@ -177,6 +177,18 @@
       </div>
       <div id="lyricsContent" style="font-size:0.85rem;line-height:1.9;color:var(--text-dim);">暂无歌词</div>
     </div>
+    <!-- B-8 歌曲信息面板 -->
+    <div id="songInfoPanel" style="display:none;position:fixed;right:16px;top:80px;width:340px;max-height:60vh;overflow-y:auto;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;z-index:901;box-shadow:0 8px 30px rgba(0,0,0,0.35);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <span style="font-size:0.85rem;font-weight:600;">🎵 歌曲信息</span>
+        <button onclick="closeSongInfo()" style="background:transparent;border:none;color:var(--text-dim);cursor:pointer;font-size:1rem;">✕</button>
+      </div>
+      <div id="songInfoContent" style="font-size:0.8rem;color:var(--text-dim);line-height:1.8;"></div>
+      <div style="margin-top:10px;">
+        <div style="font-size:0.8rem;font-weight:600;color:var(--fg);margin-bottom:6px;">相似歌曲</div>
+        <div id="relatedSongsList" style="display:flex;flex-direction:column;gap:4px;"></div>
+      </div>
+    </div>
     <!-- 右栏 -->
     <div class="main-content">
       <div class="main-content-inner">

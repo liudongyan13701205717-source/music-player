@@ -71,6 +71,72 @@ def api_search_suggest():
     return jsonify({"suggestions": matches[:10]})
 
 
+# ===== B-8 相关/相似歌曲（基于本地 play_stats 轻量相似度） =====
+
+_RELATED_STOPWORDS = set("的了吗呢啊了哦嗯 the a an of live ver version official mv hd".split())
+
+def _title_keywords(title):
+    """标题分词：去停用词、去符号，取长度≥2的词"""
+    if not title:
+        return set()
+    import re
+    words = re.split(r"[\s\-·【】\[\]（）()《》,，。.!！?？~～]+", title.lower())
+    return {w for w in words if len(w) >= 2 and w not in _RELATED_STOPWORDS}
+
+
+@bp.route("/api/related")
+def api_related_songs():
+    """相似歌曲：同 artist 聚合 top + 标题关键词匹配（全站 play_stats），排除自身，≤10"""
+    rate_err = _check_rate_limit()
+    if rate_err:
+        return rate_err
+    song_id = request.args.get("song_id", "").strip()
+    if not song_id:
+        return jsonify({"songs": []})
+    conn = get_db()
+    try:
+        # 目标歌的元数据（从 play_stats 最近一条）
+        row = conn.execute(
+            "SELECT title, artist FROM play_stats WHERE song_id=? ORDER BY played_at DESC LIMIT 1",
+            (song_id,)).fetchone()
+        if not row:
+            return jsonify({"songs": []})
+        artist = (row["artist"] or "").strip()
+        kws = _title_keywords(row["title"])
+        # 1) 同歌手 top（排除自身）
+        same_artist = []
+        if artist:
+            same_artist = [dict(r) for r in conn.execute(
+                "SELECT song_id, MAX(title) as title, MAX(artist) as artist, MAX(cover_url) as cover_url, COUNT(*) as plays "
+                "FROM play_stats WHERE artist=? AND song_id!=? GROUP BY song_id ORDER BY plays DESC LIMIT 10",
+                (artist, song_id)).fetchall()]
+        # 2) 标题关键词匹配（补充，排除已选与自身）
+        picked = {s["song_id"] for s in same_artist}
+        picked.add(song_id)
+        if kws and len(same_artist) < 10:
+            # 简化：逐关键词 LIKE 匹配
+            for kw in list(kws)[:5]:
+                for r in conn.execute(
+                    "SELECT song_id, MAX(title) as title, MAX(artist) as artist, MAX(cover_url) as cover_url, COUNT(*) as plays "
+                    "FROM play_stats WHERE title LIKE ? AND song_id NOT IN ({}) GROUP BY song_id ORDER BY plays DESC LIMIT 3".format(
+                        ",".join(["?"] * len(picked))),
+                    ("%" + kw + "%",) + tuple(picked)).fetchall():
+                    d = dict(r)
+                    if d["song_id"] not in picked:
+                        picked.add(d["song_id"])
+                        same_artist.append(d)
+                if len(same_artist) >= 10:
+                    break
+        songs = same_artist[:10]
+    finally:
+        conn.close()
+    try:
+        enrich_covers(songs, max_workers=4)
+    except Exception:
+        pass
+    return jsonify({"songs": songs})
+
+
 # ===== 每日热歌推荐 =====
 @bp.route("/api/daily-recommend")
 def api_daily_recommend():

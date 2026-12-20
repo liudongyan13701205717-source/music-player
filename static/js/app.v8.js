@@ -360,6 +360,46 @@ window.__APP_VERSION = "20260606-commercial-polish";
 
 
     // ===== 娓叉煋姝屾洸鍒楄〃 =====
+    // ===== B-8 歌曲信息面板 + 相似歌曲 =====
+    function showSongInfo(song) {
+      var panel = document.getElementById('songInfoPanel');
+      var content = document.getElementById('songInfoContent');
+      var relList = document.getElementById('relatedSongsList');
+      if (!panel || !content) return;
+      var sid = song._bvid || song.id || '';
+      var platform = (sid.indexOf('bilibili_') === 0 || song.platform === 'bilibili') ? '哔哩哔哩' : (song.platform || '未知');
+      var bvid = song._bvid || (sid.indexOf('bilibili_') === 0 ? sid.replace('bilibili_', '') : '');
+      var rows = [
+        ['标题', escapeHtml(song.title || '未知')],
+        ['歌手', escapeHtml(song.artist || '未知')],
+        ['平台', escapeHtml(platform)],
+        ['时长', song.duration ? formatTime(song.duration) : '—'],
+      ];
+      if (bvid) rows.push(['BV号', bvid]);
+      if (song.url) rows.push(['原始链接', '<a href="' + song.url + '" target="_blank" style="color:var(--primary-start);">打开原站</a>']);
+      content.innerHTML = rows.map(function(r) { return '<div><span style="opacity:0.7;display:inline-block;min-width:56px;">' + r[0] + '</span>' + r[1] + '</div>'; }).join('');
+      relList.innerHTML = '<div style="font-size:0.75rem;opacity:0.6;">加载中…</div>';
+      panel.style.display = 'block';
+      apiFetch(API + '/related?song_id=' + encodeURIComponent(sid)).then(r => r.json()).then(data => {
+        var songs2 = data.songs || [];
+        if (!songs2.length) { relList.innerHTML = '<div style="font-size:0.75rem;opacity:0.6;">暂无相似歌曲（多听几首同类型歌曲后会更准）</div>'; return; }
+        relList.innerHTML = '';
+        songs2.forEach(function(s) {
+          var row = document.createElement('div');
+          row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:6px;cursor:pointer;background:var(--input-bg);';
+          row.innerHTML = '<img src="' + fixCoverUrl(s.cover_url) + '" style="width:32px;height:32px;border-radius:6px;object-fit:cover;" onerror="this.style.display=&quot;none&quot;" /><div style="flex:1;min-width:0;"><div style="font-size:0.78rem;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(s.title || '') + '</div><div style="font-size:0.7rem;opacity:0.7;">' + escapeHtml(s.artist || '') + '</div></div>';
+          row.onclick = function() { playSong(s); closeSongInfo(); };
+          relList.appendChild(row);
+        });
+      }).catch(function() {
+        relList.innerHTML = '<div style="font-size:0.75rem;opacity:0.6;">加载失败</div>';
+      });
+    }
+    function closeSongInfo() {
+      var panel = document.getElementById('songInfoPanel');
+      if (panel) panel.style.display = 'none';
+    }
+
     function renderSongs(songs) {
       const list = document.getElementById('songList');
       if (!songs || songs.length === 0) {
@@ -439,6 +479,13 @@ window.__APP_VERSION = "20260606-commercial-polish";
         favBtn.classList.toggle('fav-active', isFav);
         favBtn.onclick = () => toggleFavorite(song, favBtn);
         actions.appendChild(favBtn);
+        const infoBtn = document.createElement('button');
+        infoBtn.className = 'action-btn';
+        infoBtn.textContent = 'ℹ️';
+        infoBtn.title = '歌曲信息';
+        infoBtn.onclick = (e) => { e.stopPropagation(); showSongInfo(song); };
+        infoBtn.style.display = state.multiSelectMode ? 'none' : '';
+        actions.appendChild(infoBtn);
         const plBtn = document.createElement('button');
         plBtn.className = 'action-btn';
         plBtn.textContent = '📁 歌单';
