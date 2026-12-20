@@ -495,3 +495,23 @@ def test_download_endpoints_no_login_wall(client):
     """下载端点无头不返回 401（下游可能 5xx/4xx，但绝不是登录墙）"""
     r = client.get("/api/download/prepare?platform=bilibili&song_id=x&title=t")
     assert r.status_code != 401
+
+
+# ===== 认领 default 桶端点（Task 6） =====
+def test_claim_default_endpoints(client):
+    from core.database import add_favorite, record_play
+    dev = {"X-Device-Id": "claimdev00001"}
+    add_favorite({"id": "ep_claim_1", "title": "T1", "artist": "a"}, "default")
+    record_play("ep_claim_1", "T1", "a", user_id="default")
+    r = client.get("/api/my/claim-default/check", headers=dev)
+    assert r.status_code == 200
+    data = r.get_json()
+    assert data["favorites"] >= 1 and data["total"] >= 1
+    r2 = client.post("/api/my/claim-default", headers=dev)
+    assert r2.status_code == 200
+    assert r2.get_json()["success"] is True
+    assert r2.get_json()["transferred"]["favorites"] >= 1
+    # 幂等：再认领 transferred 全 0
+    r3 = client.post("/api/my/claim-default", headers=dev)
+    t = r3.get_json()["transferred"]
+    assert t["favorites"] == 0 and t["playlists"] == 0 and t["play_stats"] == 0

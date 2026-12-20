@@ -109,3 +109,19 @@ def api_import_m3u():
             except Exception:
                 skipped += 1
     return jsonify({"success": True, "imported": imported, "skipped": skipped})
+
+
+# ===== 认领 default 桶（公开版升级：未登录时期数据一次性转移到设备ID） =====
+@bp.route("/api/my/claim-default/check")
+def api_claim_default_check():
+    from core.database import count_default_bucket
+    counts = count_default_bucket()
+    return jsonify({**counts, "total": sum(counts.values())})
+
+@bp.route("/api/my/claim-default", methods=["POST"])
+def api_claim_default():
+    from core.database import claim_default_bucket
+    user_id = _get_user_id_from_request()
+    transferred = claim_default_bucket(user_id)
+    return jsonify({"success": True, "transferred": transferred,
+                    "skipped": 0})
