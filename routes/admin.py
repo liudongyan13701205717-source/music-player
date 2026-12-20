@@ -1,11 +1,11 @@
-"""管理后台端点：用户管理、下载项管理、文件上传、搜索健康"""
+"""管理后台端点：下载项管理、文件上传、搜索健康"""
 import os
 import re
 import logging
 
 from flask import Blueprint, jsonify, request
 
-from core.database import get_db, delete_user_by_email, get_stats
+from core.database import get_db, get_stats
 from core import paths
 from routes.common import log, _check_admin, _check_rate_limit
 from routes.search import _SEARCH_STATS, _SEARCH_STATS_LOCK
@@ -18,21 +18,6 @@ bp = Blueprint("admin", __name__)
 def admin_page():
     from flask import render_template
     return render_template("admin.html")
-
-
-@bp.route("/api/admin/reset-password", methods=["POST"])
-def api_admin_reset_password():
-    """管理员重置用户密码（无邮箱服务时的密码找回方案）"""
-    err = _check_admin()
-    if err: return err
-    data = request.get_json() or {}
-    email = str(data.get("email", "")).strip().lower()
-    new_password = str(data.get("new_password", ""))
-    if not email or len(new_password) < 6:
-        return jsonify({"success": False, "error": "邮箱和至少6位新密码必填"}), 400
-    from core.database import reset_user_password
-    result = reset_user_password(email, new_password)
-    return jsonify(result), 200 if result.get("success") else 404
 
 
 @bp.route("/api/admin/stats")
@@ -61,57 +46,6 @@ def api_admin_search_health():
         "since": "进程启动至今"
     })
 
-
-@bp.route("/api/admin/users")
-def api_admin_users():
-    rate_err = _check_rate_limit()
-    if rate_err: return rate_err
-    err = _check_admin()
-    if err: return err
-    try:
-        conn = get_db()
-        rows = conn.execute("SELECT u.id as user_id, u.email, u.created_at FROM users u ORDER BY u.created_at DESC").fetchall()
-        conn.close()
-        users = [dict(r) for r in rows]
-        return jsonify({"users": users})
-    except Exception as e:
-        return jsonify({"users": [], "error": str(e)}), 500
-
-
-@bp.route("/api/admin/delete-user", methods=["POST"])
-def api_admin_delete_user():
-    err = _check_admin()
-    if err: return err
-    data = request.get_json() or {}
-    email = data.get("email", "")
-    if not email:
-        return jsonify({"success": False, "error": "缺少邮箱"}), 400
-    result = delete_user_by_email(email)
-    return jsonify(result)
-
-
-@bp.route("/api/admin/batch-delete-users", methods=["POST"])
-def api_admin_batch_delete_users():
-    err = _check_admin()
-    if err: return err
-    data = request.get_json() or {}
-    emails = data.get("emails", [])
-    if not emails or not isinstance(emails, list):
-        return jsonify({"success": False, "error": "缺少用户列表"}), 400
-    results = {"success": 0, "failed": 0, "errors": []}
-    for email in emails:
-        r = delete_user_by_email(email)
-        if r.get("success"):
-            results["success"] += 1
-        else:
-            results["failed"] += 1
-            results["errors"].append(f"{email}: {r.get('error', '未知错误')}")
-    results["success_flag"] = results["failed"] == 0
-    return jsonify(results)
-
-
-# ===== 下载软件管理API =====
-@bp.route("/api/admin/downloads", methods=["GET"])
 def api_admin_downloads_list():
     """管理员：获取所有下载项"""
     err = _check_admin()

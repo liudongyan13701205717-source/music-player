@@ -24,7 +24,7 @@ _SENSITIVE_PATTERNS = [
     r'\.htaccess', r'web\.config', r'web\.xml',
     r'composer\.json', r'package-lock\.json',
     r'docker-compose\.ya?ml$', r'Dockerfile$',
-    # /static/pay.png 是VIP收款码，需要给前端展示；禁止拦截。
+    # 旧版遗留静态文件（VIP收款码等）禁止拦截，保持 404 行为兼容。
 ]
 
 def _block_sensitive_paths():

@@ -402,3 +402,78 @@ def test_device_id_two_buckets_isolated(client):
     assert len(client.get("/api/favorites", headers=h1).get_json()["favorites"]) == 1
     # 清理，避免污染后续测试
     client.post("/api/favorites/remove", json={"song_id": "devtest_s1"}, headers=h1)
+
+
+# ===== 数据库清理 + 认领 default 桶（Task 2） =====
+def test_old_db_with_users_table_opens(tmp_path, monkeypatch):
+    """旧结构库（含 users/login_attempts/verification_codes）打开不报错"""
+    import sqlite3
+    from core import database
+    old_db = str(tmp_path / "old.db")
+    conn = sqlite3.connect(old_db)
+    conn.executescript("""
+        CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, expires_at TIMESTAMP NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users(id));
+        CREATE TABLE login_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT,
+            identifier TEXT NOT NULL, attempt_time REAL NOT NULL, success INTEGER DEFAULT 0);
+        CREATE TABLE verification_codes (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL,
+            code TEXT NOT NULL, expires_at REAL NOT NULL, used INTEGER DEFAULT 0);
+        CREATE TABLE favorites (id TEXT PRIMARY KEY, title TEXT NOT NULL, user_id TEXT DEFAULT 'default');
+        INSERT INTO users (email, password_hash) VALUES ('old@example.com', 'x');
+    """)
+    conn.commit(); conn.close()
+    monkeypatch.setattr(database, "DB_PATH", old_db)
+    database.init_db()  # 不抛异常即可
+    stats = database.get_stats()  # 不再查 users 表
+    assert "total_users" in stats
+
+
+def test_default_bucket_count_and_claim(client):
+    """count_default_bucket / claim_default_bucket：计数、转移、跳过重复、幂等"""
+    from core import database
+    from core.database import add_favorite, count_default_bucket, claim_default_bucket
+    monkey_target = "devclaim00001"
+    # 造 default 桶数据（song_id 唯一前缀避免与其他测试冲突）
+    add_favorite({"id": "claim_a1", "title": "A1", "artist": "x"}, "default")
+    add_favorite({"id": "claim_a2", "title": "A2", "artist": "x"}, "default")
+    # 目标设备已有一条同 song_id 收藏 → 转移时应跳过
+    add_favorite({"id": "claim_a1", "title": "A1", "artist": "x"}, monkey_target)
+    counts = count_default_bucket()
+    assert counts["favorites"] >= 1  # claim_a2（claim_a1 已被 target 的 REPLACE 顶掉）
+    moved = claim_default_bucket(monkey_target)
+    assert moved["favorites"] == 1  # 只有 claim_a2 需要转移
+    from core.database import get_favorites
+    # 注意：favorites.id 是全局主键 + INSERT OR REPLACE，同 song_id 跨设备只能一行，
+    # 所以 target 的 claim_a1 把 default 桶里的顶掉了（既有 schema 行为，非本次改动）
+    ids = {f["id"] for f in get_favorites(monkey_target)}
+    assert "claim_a2" in ids and "claim_a1" in ids
+    # 幂等：default 桶（该前缀）已空
+    moved2 = claim_default_bucket("devclaim00002")
+    assert moved2["favorites"] == 0
+    # 清理
+    for sid in ("claim_a1", "claim_a2"):
+        database.remove_favorite(sid, monkey_target)
+
+
+# ===== 登录端点已删除（Task 3/4） =====
+def test_user_auth_endpoints_gone(client):
+    """用户认证端点已删除；管理员端点保留"""
+    for path in ["/api/auth/register", "/api/auth/login", "/api/auth/logout", "/api/auth/status"]:
+        r = client.post(path, json={})
+        assert r.status_code == 404, path
+    r = client.get("/api/auth/verify", json={"token": "x"})
+    assert r.status_code == 404
+    for path in ["/api/admin/users", "/api/admin/reset-password"]:
+        r = client.post(path, json={})
+        assert r.status_code == 404, path  # 用户管理端点已删除（Task 4）
+
+
+def test_admin_endpoints_survive(client):
+    """管理员认证三端点保留：无令牌 401，错误密码 401"""
+    r = client.post("/api/admin/auth", json={"password": "wrong"})
+    assert r.status_code == 401
+    r = client.get("/api/admin/check")
+    assert r.status_code in (401, 403)

@@ -1,5 +1,4 @@
-"""用户认证 + 管理员认证端点"""
-import json
+"""管理员认证端点（公开版无用户登录）"""
 import time
 import secrets
 import datetime
@@ -8,87 +7,10 @@ import bcrypt
 
 from flask import Blueprint, jsonify, request
 
-from core.database import (
-    get_db, register_user, login_user, create_session, destroy_session,
-    validate_session
-)
-from routes.common import (
-    log, _check_rate_limit, _get_user_id_from_request,
-    ADMIN_PASSWORD_HASH, _ADMIN_AUTH_RATE
-)
+from core.database import get_db
+from routes.common import log, _check_rate_limit, ADMIN_PASSWORD_HASH, _ADMIN_AUTH_RATE
 
 bp = Blueprint("auth", __name__)
-
-
-# ===== 用户认证 =====
-@bp.route("/api/auth/register", methods=["POST"])
-def api_register():
-    rate_err = _check_rate_limit()
-    if rate_err: return rate_err
-    data = request.get_json()
-    email = data.get("email", "").strip()
-    password = data.get("password", "")
-    if not email or not password:
-        return jsonify({"success": False, "error": "请填写邮箱和密码"}), 400
-    if len(password) < 6:
-        return jsonify({"success": False, "error": "密码至少6位"}), 400
-    result = register_user(email, password)
-    # 统一响应：无论邮箱是否已注册，返回相同格式，防止邮箱枚举
-    if result.get("success"):
-        token = create_session(result["user_id"])
-        resp = jsonify({"success": True, "message": "注册成功", "user_id": result["user_id"], "email": email})
-        if token:
-            resp.data = json.dumps({"success": True, "message": "注册成功", "user_id": result["user_id"], "email": email, "token": token}, ensure_ascii=False).encode()
-            secure = request.is_secure or request.headers.get('X-Forwarded-Proto', '').lower() == 'https'
-            resp.set_cookie("session_token", token, httponly=True, samesite="Lax", max_age=604800, secure=secure)
-        return resp
-    # 已注册邮箱也返回成功格式，不泄露邮箱是否已存在
-    return jsonify({"success": True, "message": "注册成功"}), 200
-
-
-@bp.route("/api/auth/login", methods=["POST"])
-def api_login():
-    rate_err = _check_rate_limit()
-    if rate_err: return rate_err
-    data = request.get_json()
-    email = data.get("email", "").strip()
-    password = data.get("password", "")
-    if not email or not password:
-        return jsonify({"success": False, "error": "请输入邮箱和密码"}), 400
-    result = login_user(email, password)
-    if result.get("success"):
-        token = result.get("token", "")
-        resp = jsonify({"success": True, "user_id": result["user_id"], "email": result["email"], "token": token})
-        if token:
-            secure = request.is_secure or request.headers.get('X-Forwarded-Proto', '').lower() == 'https'
-            resp.set_cookie("session_token", token, httponly=True, samesite="Lax", max_age=604800, secure=secure)
-        return resp
-    # 统一响应，不区分邮箱不存在/密码错误/速率限制
-    return jsonify({"success": False, "error": "邮箱或密码错误"}), 401
-
-
-@bp.route("/api/auth/logout", methods=["POST"])
-def api_logout():
-    token = request.cookies.get("session_token", "")
-    if token:
-        destroy_session(token)
-    resp = jsonify({"success": True, "message": "已退出登录"})
-    resp.delete_cookie("session_token")
-    return resp
-
-
-@bp.route("/api/auth/status")
-def api_auth_status():
-    user_id = _get_user_id_from_request()
-    if user_id:
-        conn = get_db()
-        try:
-            user = conn.execute("SELECT email FROM users WHERE id=?", (user_id,)).fetchone()
-            if user:
-                return jsonify({"logged_in": True, "email": user["email"], "user_id": user_id})
-        finally:
-            conn.close()
-    return jsonify({"logged_in": False, "email": None})
 
 
 # ===== 管理员认证端点（替代前端明文密码） =====

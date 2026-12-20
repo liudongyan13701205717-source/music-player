@@ -1,7 +1,5 @@
 import sqlite3
 import os
-import hashlib
-import hmac
 import json
 import datetime
 import secrets
@@ -52,37 +50,14 @@ def init_db():
         UNIQUE(playlist_id, song_id),
         FOREIGN KEY (playlist_id) REFERENCES playlists(id)
     )""")
-    c.execute("""CREATE TABLE IF NOT EXISTS verification_codes (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        email TEXT NOT NULL,
-        code TEXT NOT NULL,
-        expires_at REAL NOT NULL,
-        used INTEGER DEFAULT 0
-    )""")
-    c.execute("""CREATE TABLE IF NOT EXISTS users (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        email TEXT UNIQUE NOT NULL,
-        password_hash TEXT NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )""")
-    # === 安全加固: 会话令牌 ===
+    # 管理员会话（user_id=-1）；旧库的 users/login_attempts/verification_codes 表不再创建，
+    # 也不删除旧数据（公开版无用户登录，个人数据按 user_id 字符串分桶）
     c.execute("""CREATE TABLE IF NOT EXISTS sessions (
         token TEXT PRIMARY KEY,
         user_id INTEGER NOT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        expires_at TIMESTAMP NOT NULL,
-        FOREIGN KEY (user_id) REFERENCES users(id)
+        expires_at TIMESTAMP NOT NULL
     )""")
-    # === 安全加固: 登录失败记录（防暴力破解） ===
-    c.execute("""CREATE TABLE IF NOT EXISTS login_attempts (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        identifier TEXT NOT NULL,
-        attempt_time REAL NOT NULL,
-        success INTEGER DEFAULT 0
-    )""")
-    # 添加索引
-    c.execute("CREATE INDEX IF NOT EXISTS idx_login_attempts ON login_attempts(identifier, attempt_time)")
-    c.execute("CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token)")
     c.execute("CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)")
     # === 歌词AI缓存 ===
     c.execute("""CREATE TABLE IF NOT EXISTS lyrics_cache (
@@ -106,8 +81,10 @@ def init_db():
     )""")
     c.execute("CREATE INDEX IF NOT EXISTS idx_play_stats_song ON play_stats(song_id)")
     c.execute("CREATE INDEX IF NOT EXISTS idx_play_stats_user ON play_stats(user_id, played_at)")
-    c.execute("CREATE INDEX IF NOT EXISTS idx_favorites_user ON favorites(user_id, added_at)")
-    c.execute("CREATE INDEX IF NOT EXISTS idx_verification_codes_email ON verification_codes(email)")
+    try:
+        c.execute("CREATE INDEX IF NOT EXISTS idx_favorites_user ON favorites(user_id, added_at)")
+    except sqlite3.OperationalError:
+        pass  # 旧库 favorites 表缺列时跳过（不影响主流程）
     # === 下载软件库 ===
     c.execute("""CREATE TABLE IF NOT EXISTS downloads (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -138,43 +115,12 @@ def init_db():
         c.execute("ALTER TABLE playlists ADD COLUMN user_id TEXT DEFAULT 'default'")
     except:
         pass
-    # === 密码迁移: 旧 SHA256 → bcrypt ===
-    _migrate_passwords_to_bcrypt(c)
     conn.commit()
     conn.close()
 
-def _migrate_passwords_to_bcrypt(cursor):
-    """将旧的SHA256密码迁移到bcrypt"""
-    rows = cursor.execute("SELECT id, password_hash FROM users").fetchall()
-    for row in rows:
-        pw = row["password_hash"]
-        # SHA256哈希是64字符hex，bcrypt以$2b$开头
-        if len(pw) == 64 and all(c in "0123456789abcdef" for c in pw) and not pw.startswith("$"):
-            try:
-                # 无法从SHA256逆推出密码，标记为需要重置
-                cursor.execute("UPDATE users SET password_hash=? WHERE id=?", 
-                    ("NEED_RESET:" + pw, row["id"]))
-            except:
-                pass
 
-def _hash_password(password):
-    """bcrypt密码哈希（rounds=11：安全性与12几乎无差，速度约2倍）"""
-    rounds = int(os.environ.get("MUSIC_BCRYPT_ROUNDS", "11"))
-    return bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt(rounds=rounds)).decode('utf-8')
 
-def _verify_password(password, hashed):
-    """验证密码（兼容旧SHA256）"""
-    if hashed.startswith("NEED_RESET:"):
-        old_sha = hashed.split(":", 1)[1]
-        test = hashlib.sha256(password.encode()).hexdigest()
-        if hmac.compare_digest(test, old_sha):
-            return True  # 旧密码匹配，但需要更新
-    if hashed.startswith("$2b$"):
-        return bcrypt.checkpw(password.encode('utf-8'), hashed.encode('utf-8'))
-    # 旧格式SHA256
-    return hmac.compare_digest(hashlib.sha256(password.encode()).hexdigest(), hashed)
 
-# === 会话管理 ===
 def create_session(user_id, expires_hours=168):
     """创建会话令牌（默认7天）"""
     conn = get_db()
@@ -228,30 +174,8 @@ def destroy_all_sessions(user_id):
         conn.close()
 
 # === 暴力破解防护 ===
-def check_login_rate(identifier, max_attempts=5, window_minutes=15):
-    """检查登录尝试频率"""
-    conn = get_db()
-    try:
-        cutoff = (datetime.datetime.now() - datetime.timedelta(minutes=window_minutes)).timestamp()
-        count = conn.execute(
-            "SELECT COUNT(*) as cnt FROM login_attempts WHERE identifier=? AND attempt_time > ? AND success=0",
-            (identifier, cutoff)
-        ).fetchone()["cnt"]
-        return count < max_attempts
-    finally:
-        conn.close()
 
-def record_login_attempt(identifier, success):
-    """记录登录尝试"""
-    conn = get_db()
-    try:
-        conn.execute("INSERT INTO login_attempts (identifier, attempt_time, success) VALUES (?, ?, ?)",
-            (identifier, datetime.datetime.now().timestamp(), 1 if success else 0))
-        conn.commit()
-    finally:
-        conn.close()
 
-# === 收藏（per-user） ===
 def add_favorite(song, user_id="default"):
     conn = get_db()
     try:
@@ -296,69 +220,62 @@ def is_favorite(song_id, user_id="default"):
     finally:
         conn.close()
 
+# ===== 认领 default 桶（未登录时期数据一次性转移到设备ID） =====
+def count_default_bucket():
+    """统计 default 桶各表条数（favorites/playlists/play_stats）"""
+    conn = get_db()
+    try:
+        return {
+            "favorites": conn.execute("SELECT COUNT(*) FROM favorites WHERE user_id='default'").fetchone()[0],
+            "playlists": conn.execute("SELECT COUNT(*) FROM playlists WHERE user_id='default'").fetchone()[0],
+            "play_stats": conn.execute("SELECT COUNT(*) FROM play_stats WHERE user_id='default'").fetchone()[0],
+        }
+    finally:
+        conn.close()
+
+def claim_default_bucket(target_user_id):
+    """把 default 桶数据转移到目标设备ID；返回各表转移条数。幂等：桶空时全 0。
+    - favorites：目标设备已有同 song_id 的跳过（删除 default 副本，不计入转移数）。
+    - playlists：目标设备已有同名歌单的删除 default 副本并把歌曲并入（INSERT OR IGNORE），不计入转移数；
+      否则整单转移。先到先得：多设备同时认领会把同一份数据转给第一个调用者。"""
+    conn = get_db()
+    try:
+        moved = {"favorites": 0, "playlists": 0, "play_stats": 0}
+        existing = {r["id"] for r in conn.execute(
+            "SELECT id FROM favorites WHERE user_id=?", (target_user_id,)).fetchall()}
+        for r in conn.execute("SELECT id FROM favorites WHERE user_id='default'").fetchall():
+            if r["id"] in existing:
+                conn.execute("DELETE FROM favorites WHERE user_id='default' AND id=?", (r["id"],))
+                continue
+            conn.execute("UPDATE favorites SET user_id=? WHERE user_id='default' AND id=?",
+                         (target_user_id, r["id"]))
+            moved["favorites"] += 1
+        pl_existing = {r["name"] for r in conn.execute(
+            "SELECT name FROM playlists WHERE user_id=?", (target_user_id,)).fetchall()}
+        for r in conn.execute("SELECT id, name FROM playlists WHERE user_id='default'").fetchall():
+            if r["name"] in pl_existing:
+                conn.execute("""INSERT OR IGNORE INTO playlist_songs (playlist_id, song_id, position)
+                    SELECT (SELECT id FROM playlists WHERE user_id=? AND name=?),
+                           song_id, position
+                    FROM playlist_songs WHERE playlist_id=?""",
+                    (target_user_id, r["name"], r["id"]))
+                conn.execute("DELETE FROM playlists WHERE id=? AND user_id='default'", (r["id"],))
+                continue
+            conn.execute("UPDATE playlists SET user_id=? WHERE id=?", (target_user_id, r["id"]))
+            moved["playlists"] += 1
+        n = conn.execute("SELECT COUNT(*) FROM play_stats WHERE user_id='default'").fetchone()[0]
+        if n:
+            conn.execute("UPDATE play_stats SET user_id=? WHERE user_id='default'", (target_user_id,))
+            moved["play_stats"] = n
+        conn.commit()
+        return moved
+    finally:
+        conn.close()
+
 # === 用户认证 ===
-def register_user(email, password):
-    conn = get_db()
-    try:
-        existing = conn.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone()
-        if existing:
-            # 不泄露邮箱是否已注册：和注册失败相同错误
-            return {"success": False, "error": "注册失败，请检查邮箱和密码"}
-        if len(password) < 6:
-            return {"success": False, "error": "密码至少6位"}
-        pw_hash = _hash_password(password)
-        conn.execute("INSERT INTO users (email, password_hash) VALUES (?, ?)", (email, pw_hash))
-        conn.commit()
-        user_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-        return {"success": True, "user_id": user_id}
-    except sqlite3.IntegrityError:
-        # 不泄露重复注册
-        return {"success": False, "error": "注册失败，请检查邮箱和密码"}
-    finally:
-        conn.close()
 
-def login_user(email, password):
-    conn = get_db()
-    try:
-        # 速率检查
-        if not check_login_rate(email):
-            return {"success": False, "error": "登录尝试过多，请15分钟后再试"}
-        user = conn.execute("SELECT id, email, password_hash FROM users WHERE email=?", (email,)).fetchone()
-        if not user:
-            record_login_attempt(email, False)
-            return {"success": False, "error": "邮箱或密码错误"}
-        if not _verify_password(password, user["password_hash"]):
-            record_login_attempt(email, False)
-            return {"success": False, "error": "邮箱或密码错误"}
-        # 密码升级：旧SHA256匹配时自动升级为bcrypt
-        if not user["password_hash"].startswith("$2b$"):
-            new_hash = _hash_password(password)
-            conn.execute("UPDATE users SET password_hash=? WHERE id=?", (new_hash, user["id"]))
-            conn.commit()
-        record_login_attempt(email, True)
-        token = create_session(user["id"])
-        return {"success": True, "user_id": user["id"], "email": user["email"], "token": token}
-    finally:
-        conn.close()
 
-def delete_user_by_email(email):
-    conn = get_db()
-    try:
-        user = conn.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()
-        if not user:
-            return {"success": False, "error": "用户不存在"}
-        uid = user["id"]
-        # 清理所有关联数据
-        conn.execute("DELETE FROM favorites WHERE user_id=?", (str(uid),))
-        conn.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
-        conn.execute("DELETE FROM login_attempts WHERE identifier=?", (email,))
-        conn.execute("DELETE FROM users WHERE id=?", (uid,))
-        conn.commit()
-        return {"success": True}
-    finally:
-        conn.close()
 
-# ===== 歌词缓存 =====
 def get_cached_lyrics(bvid):
     """从缓存获取歌词"""
     conn = get_db()
@@ -404,7 +321,7 @@ def record_play(song_id, title="", artist="", cover_url="", user_id=None):
 def get_stats():
     conn = get_db()
     try:
-        total_users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        total_users = conn.execute("SELECT COUNT(DISTINCT user_id) FROM play_stats").fetchone()[0]
         total_plays = conn.execute("SELECT COUNT(*) FROM play_stats").fetchone()[0]
         today_plays = conn.execute("SELECT COUNT(*) FROM play_stats WHERE date(played_at)=date('now')").fetchone()[0]
         cache_count = conn.execute("SELECT COUNT(*) FROM lyrics_cache").fetchone()[0]
@@ -423,21 +340,7 @@ def get_stats():
     finally:
         conn.close()
 
-def reset_user_password(email, new_password):
-    conn = get_db()
-    try:
-        user = conn.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()
-        if not user:
-            return {"success": False, "error": "该邮箱未注册"}
-        pw_hash = _hash_password(new_password)
-        conn.execute("UPDATE users SET password_hash=? WHERE id=?", (pw_hash, user["id"]))
-        conn.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
-        conn.commit()
-        return {"success": True}
-    finally:
-        conn.close()
 
-# ===== 每日推荐 =====
 def get_daily_recommendations(user_id=None, limit=20):
     """每日推荐：基于用户听歌偏好推荐相似歌曲（不是返回常听/收藏的歌本身）"""
     conn = get_db()
