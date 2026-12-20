@@ -1,4 +1,4 @@
-"""Flask共享状态：安全钩子、全局限流、管理员认证、会话解析（供各路由模块使用）"""
+"""Flask共享状态：安全钩子、全局限流、管理员认证、设备ID身份解析（供各路由模块使用）"""
 import os
 import re
 import time
@@ -126,22 +126,16 @@ def _check_admin():
     return None
 
 
-# ── 会话解析（优先从session token验证，不再信任URL/body中的user_id参数） ──
-def _get_user_id_from_request():
-    auth = request.headers.get("Authorization", "")
-    if auth.startswith("Bearer "):
-        token = auth[7:]
-        uid = validate_session(token)
-        if uid:
-            return uid
-    token = request.headers.get("X-Session-Token", "")
-    if token:
-        uid = validate_session(token)
-        if uid:
-            return uid
-    token = request.cookies.get("session_token", "")
-    if token:
-        uid = validate_session(token)
-        if uid:
-            return uid
+# ── 身份解析：设备ID（公开版无登录；设备ID仅用于数据分桶，非安全边界） ──
+_DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+
+def _get_device_id():
+    """读 X-Device-Id 头并做白名单校验；合法返回原串，否则 None（回落 default 桶）"""
+    raw = (request.headers.get("X-Device-Id") or "").strip()
+    if raw and _DEVICE_ID_RE.fullmatch(raw):
+        return raw
     return None
+
+def _get_user_id_from_request():
+    """个人数据身份：设备ID，缺省回落 'default' 桶（个人端点永不 401）"""
+    return _get_device_id() or "default"

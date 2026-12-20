@@ -373,3 +373,32 @@ def test_image_proxy_bad_url(client):
     assert r.status_code == 400
     r = client.get("/api/image/proxy?url=http://192.168.1.1/x.jpg")
     assert r.status_code == 403
+
+
+# ===== 设备ID身份（Task 1） =====
+def test_device_id_fallback_to_default(client):
+    """无 X-Device-Id 头：个人端点 200（落 default 桶），绝不 401"""
+    r = client.get("/api/favorites")
+    assert r.status_code == 200
+    assert "favorites" in r.get_json()
+
+
+def test_device_id_invalid_falls_back(client):
+    """非法设备ID（特殊字符/超长）：不抛异常，回落 default 桶"""
+    r = client.get("/api/favorites", headers={"X-Device-Id": "bad id!!<script>"})
+    assert r.status_code == 200
+    r2 = client.get("/api/favorites", headers={"X-Device-Id": "x" * 100})
+    assert r2.status_code == 200
+
+
+def test_device_id_two_buckets_isolated(client):
+    """两个设备ID的收藏互不可见"""
+    h1 = {"X-Device-Id": "dev1111111111"}
+    h2 = {"X-Device-Id": "dev2222222222"}
+    song = {"id": "devtest_s1", "title": "t", "artist": "a"}
+    r = client.post("/api/favorites/add", json={"song": song}, headers=h1)
+    assert r.status_code == 200 and r.get_json().get("success") is True
+    assert len(client.get("/api/favorites", headers=h2).get_json()["favorites"]) == 0
+    assert len(client.get("/api/favorites", headers=h1).get_json()["favorites"]) == 1
+    # 清理，避免污染后续测试
+    client.post("/api/favorites/remove", json={"song_id": "devtest_s1"}, headers=h1)
