@@ -696,7 +696,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
     }
 
     // ===== B-6 播放进阶 =====
-    var _abLoop = { enabled: false, a: 0, b: 0 };
+    var _abLoop = { enabled: false, a: null, b: null };
     var _fadeStart = 0;
 
     // 淡入淡出：rAF 渐变 300ms 切换音量
@@ -721,61 +721,59 @@ window.__APP_VERSION = "20260606-commercial-polish";
     }
 
     // A-B 循环：B 点到达时回跳 A
+    // A-B 循环：A、B 各自独立设置，互不覆盖；B 点必须在 A 点之后才生效
+    function _abLabelText() {
+      var hasA = _abLoop.a !== null, hasB = _abLoop.b !== null;
+      if (!hasA && !hasB) return '未设置';
+      if (hasA && !hasB) return 'A=' + formatTime(_abLoop.a) + '  (待设B)';
+      return 'A=' + formatTime(_abLoop.a) + ' B=' + formatTime(_abLoop.b);
+    }
+    function _renderABLoop() {
+      var bar = document.getElementById('abLoopBar');
+      // 一旦设过任意一点就展开工具条；清除后收起
+      var touched = _abLoop.a !== null || _abLoop.b !== null;
+      if (bar) bar.style.display = touched ? 'flex' : 'none';
+      var label = document.getElementById('abLabel');
+      if (label) label.textContent = _abLabelText();
+      var main = document.getElementById('btnABLoop');
+      if (main) main.style.borderColor = _abLoop.enabled ? 'var(--primary-start)' : '';
+    }
     function setABLoop(on) {
       _abLoop.enabled = !!on;
-      var bar = document.getElementById('abLoopBar');
-      if (bar) bar.style.display = _abLoop.enabled ? 'flex' : 'none';
-      var label = document.getElementById('abLabel');
-      if (label) label.textContent = _abLoop.enabled ? ('A=' + formatTime(_abLoop.a) + ' B=' + formatTime(_abLoop.b)) : '未设置';
-      var btn = document.getElementById('btnPlay');
-      if (btn) {
-        btn.textContent = _abLoop.enabled ? '⏸' : '▶';
-      }
+      if (!_abLoop.enabled) { _abLoop.a = null; _abLoop.b = null; }
+      _renderABLoop();
     }
     function setABLoopPoint(kind) {
-      var t = audio.currentTime;
-      if (kind === 'a') { _abLoop.a = t; _abLoop.b = 0; }
-      else { _abLoop.b = t; _abLoop.a = Math.max(0, t - 5); }
-      setABLoop(true);
+      var t = audio.currentTime || 0;
+      if (kind === 'a') {
+        _abLoop.a = t;
+        if (_abLoop.b !== null && _abLoop.b <= t) _abLoop.b = null; // B 落到 A 之前 → 作废，等待重设
+      } else {
+        if (_abLoop.a === null || t <= _abLoop.a) { showToast('请先把 A 点设在 B 点之前'); return; }
+        _abLoop.b = t;
+      }
+      _abLoop.enabled = (_abLoop.a !== null && _abLoop.b !== null && _abLoop.b > _abLoop.a);
+      _renderABLoop();
     }
     function clearABLoop() { setABLoop(false); }
 
-    // 增益增强：AudioContext + GainNode 串入 audio 流（一次性初始化）
-    var _gainCtx = null;
-    var _gainNode = null;
-    function initGainGraph() {
-      if (_gainNode) return true;
-      if (!window.AudioContext && !window.webkitAudioContext) return false;
-      try {
-        var AC = window.AudioContext || window.webkitAudioContext;
-        _gainCtx = new AC();
-        var src = _gainCtx.createMediaElementSource(audio);
-        _gainNode = _gainCtx.createGain();
-        _gainNode.gain.value = 1.0;
-        src.connect(_gainNode);
-        _gainNode.connect(_gainCtx.destination);
-        return true;
-      } catch(e) {
-        _gainNode = null;
-        return false;
-      }
-    }
+    // 音量增强（B-6）：100%~200%，走共享音频图的 GainNode（与可视化共用同一源节点）
     function applyGainPct(pct) {
-      // pct: 100~200 → gain 1.0~2.0
+      pct = Math.min(200, Math.max(100, Number(pct) || 100));
       var lab = document.getElementById('gainLabel');
-      var ok = initGainGraph();
-      if (!ok) {
-        if (lab) lab.textContent = '100%';
+      var g = (typeof getAudioGraph === 'function') ? getAudioGraph() : null;
+      if (!g || !g.gain) {
+        // 无 Web Audio 或接入失败：如实提示，不假装生效
+        if (lab) { lab.textContent = '不支持'; lab.style.color = '#e53e3e'; }
         return;
       }
-      var g = Math.max(0.01, pct / 100);
-      _gainNode.gain.value = g;
+      g.gain.gain.value = pct / 100;
+      if (g.ctx.state === 'suspended') g.ctx.resume().catch(function(){});
       if (lab) {
         lab.textContent = Math.round(pct) + '%';
         lab.style.color = pct > 150 ? '#e53e3e' : 'var(--text-dim)';
       }
-      if (pct > 150 && lab && !lab._warned) {
-        lab._warned = true;
+      if (pct > 150) {
         showToast('⚠️ 增益超过150%可能产生削波失真');
       }
     }
@@ -783,13 +781,20 @@ window.__APP_VERSION = "20260606-commercial-polish";
     // 媒体键：play/pause/prev/next/seek（现状仅 metadata）
     function setupMediaKeys() {
       if (!('mediaSession' in navigator)) return;
-      navigator.mediaSession.setActionHandler('play', () => { if (!audio.paused) audio.play().catch(function(){}); });
-      navigator.mediaSession.setActionHandler('pause', () => { audio.pause(); });
-      navigator.mediaSession.setActionHandler('stop', () => { audio.pause(); });
-      navigator.mediaSession.setActionHandler('previoustrack', () => { playPrev(); });
-      navigator.mediaSession.setActionHandler('nexttrack', () => { playNext(); });
-      navigator.mediaSession.setActionHandler('seekbackward', () => { audio.currentTime = Math.max(0, audio.currentTime - 10); });
-      navigator.mediaSession.setActionHandler('seekforward', () => { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 10); });
+      var ms = navigator.mediaSession;
+      var handlers = {
+        play: function() { if (audio.paused && audio.src) audio.play().catch(function(){}); },
+        pause: function() { audio.pause(); },
+        stop: function() { audio.pause(); },
+        previoustrack: function() { playPrev(); },
+        nexttrack: function() { playNext(); },
+        seekbackward: function(details) { var d = (details && details.seekOffset) || 10; audio.currentTime = Math.max(0, audio.currentTime - d); },
+        seekforward: function(details) { var d = (details && details.seekOffset) || 10; audio.currentTime = Math.min(audio.duration || Infinity, audio.currentTime + d); }
+      };
+      // 逐个注册：某个 action 不受支持时不应影响其余的
+      Object.keys(handlers).forEach(function(name) {
+        try { ms.setActionHandler(name, handlers[name]); } catch(e) {}
+      });
       // 同步 metadata
       navigator.mediaSession.metadata = new MediaMetadata({
         title: document.getElementById('nowTitle')?.textContent || '音乐',
@@ -867,7 +872,9 @@ window.__APP_VERSION = "20260606-commercial-polish";
     // B-6: A-B 循环
     var _btnAB = document.getElementById('btnABLoop');
     if (_btnAB) _btnAB.addEventListener('click', function() {
-      if (_abLoop.enabled) { setABLoop(false); } else { setABLoopPoint('a'); }
+      if (_abLoop.enabled) { clearABLoop(); return; }
+      if (_abLoop.a === null) { setABLoopPoint('a'); return; }
+      setABLoopPoint('b');   // 已有 A：用当前位置设 B
     });
     var _btnSetA = document.getElementById('btnSetA');
     if (_btnSetA) _btnSetA.addEventListener('click', function() { setABLoopPoint('a'); });
@@ -1837,23 +1844,41 @@ window.__APP_VERSION = "20260606-commercial-polish";
   } catch(e) { console.error("初始化失败", e); }
 
   // ===== 棰戣氨鍙鍖?=====
+  // 共享音频图：audio → source → gain（音量增强）→ analyser（可视化）→ 扬声器。
+  // 一个 <audio> 元素只能被 createMediaElementSource 接入一次，所以增益与可视化必须共用同一个源节点。
   var audioCtx = null;
   var analyser = null;
+  var audioGainNode = null;
   var vizInitialized = false;
   var vizAnimId = null;
 
-  function initViz() {
-    if (vizInitialized) return;
+  function getAudioGraph() {
+    if (audioCtx) return { ctx: audioCtx, gain: audioGainNode, analyser: analyser };
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
     try {
-      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      audioCtx = new AC();
       var source = audioCtx.createMediaElementSource(audio);
+      audioGainNode = audioCtx.createGain();
+      audioGainNode.gain.value = 1.0;
       analyser = audioCtx.createAnalyser();
       analyser.fftSize = 256;
-      source.connect(analyser);
+      source.connect(audioGainNode);
+      audioGainNode.connect(analyser);
       analyser.connect(audioCtx.destination);
-      vizInitialized = true;
-      drawViz();
-    } catch(e) { console.error('Viz init error:', e); }
+      return { ctx: audioCtx, gain: audioGainNode, analyser: analyser };
+    } catch(e) {
+      console.error('Audio graph init error:', e);
+      audioCtx = null; audioGainNode = null; analyser = null;
+      return null;
+    }
+  }
+
+  function initViz() {
+    if (vizInitialized) return;
+    if (!getAudioGraph()) return;
+    vizInitialized = true;
+    drawViz();
   }
   audio.addEventListener('play', function() {
     if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();

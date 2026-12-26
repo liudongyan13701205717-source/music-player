@@ -82,6 +82,10 @@ function cleanup() {
   await send('Runtime.enable');
   await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: VIEWPORT.width, height: VIEWPORT.height, deviceScaleFactor: 1, mobile: false });
+  // 可选：在页面任何脚本之前执行的注入脚本（文件），用于架设拦截/桩
+  if (process.env.CDP_INIT_JS_FILE) {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: fs.readFileSync(process.env.CDP_INIT_JS_FILE, 'utf8') });
+  }
   await send('Page.navigate', { url });
   await sleep(2500); // 等页面脚本及首屏异步请求完成
 
