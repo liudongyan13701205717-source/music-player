@@ -161,7 +161,11 @@ def _download_via_ytdlp(song_id: str, title: str, is_video: bool = False, qualit
         _dev = _get_user_id_from_request() or "default"
         _title = request.args.get("title", "") or title or ""
         _artist = request.args.get("artist", "")
-        add_download_record(_dev, song_id, _title, _artist,
+        # song_id 统一存规范形式 bilibili_<BV>（与收藏/歌单/播放统计一致）；此处的 song_id 是裸 BV 号
+        _sid = str(song_id)
+        if not _sid.startswith("bilibili_"):
+            _sid = "bilibili_" + _sid
+        add_download_record(_dev, _sid, _title, _artist,
                             "mp4" if is_video else "mp3",
                             os.path.getsize(out_path), "done")
     except Exception:
@@ -255,6 +259,7 @@ def api_download_prepare():
     with _PREPARE_LOCK:
         if _PREPARE_ACTIVE >= _PREPARE_MAX:
             return jsonify({"error": "服务器繁忙，请稍后重试"}), 503
+        _PREPARE_ACTIVE += 1
     def _bg_prepare():
         global _PREPARE_ACTIVE
         import requests as _req
@@ -455,6 +460,19 @@ def api_download_file():
     response.headers["Content-Type"] = mime
     # 延迟清理：90秒后删文件+task（Nginx此时已发送完毕，断线重试也来得及）
     _schedule_cleanup(file_path, task_id, delay=90)
+    # B-9: 记录下载（设备桶）。浏览器用 <a> 直接触发本端点，这里是 MP4 流程唯一的成功点
+    try:
+        from core.database import add_download_record
+        add_download_record(
+            user_id or "default",
+            "bilibili_" + str(task.get("song_id") or ""),
+            task.get("title") or "", task.get("artist", "") or "",
+            "mp4",
+            os.path.getsize(file_path) if os.path.exists(file_path) else 0,
+            "done",
+        )
+    except Exception:
+        pass
     return response
 
 

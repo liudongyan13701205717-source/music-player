@@ -700,24 +700,26 @@ window.__APP_VERSION = "20260606-commercial-polish";
     var _fadeStart = 0;
 
     // 淡入淡出：rAF 渐变 300ms 切换音量
+    var _fadeToken = 0;   // 每次淡变递增；旧动画发现自己过期就退出，不依赖 cancelAnimationFrame 的时序
     function fadeVolume(to, ms) {
-      to = to === undefined ? 0.8 : to;
+      to = Math.min(1, Math.max(0, to === undefined ? 0.8 : to));
       var from = audio.volume;
+      if (isNaN(from)) from = 0;
       var start = performance.now();
       var dur = ms || 300;
-      var raf = null;
+      var token = ++_fadeToken;
       function step(t) {
+        if (token !== _fadeToken) return;   // 已被更新的淡变取代
         var p = Math.min(1, (t - start) / dur);
         var v = from + (to - from) * p;
-        audio.volume = v;
+        audio.volume = Math.min(1, Math.max(0, v));   // 钳制：越界会抛 IndexSizeError
         if (p < 1) {
-          raf = requestAnimationFrame(step);
+          requestAnimationFrame(step);
         } else {
           audio.volume = to;
         }
       }
-      raf = requestAnimationFrame(step);
-      return function stopFade() { if (raf) cancelAnimationFrame(raf); };
+      requestAnimationFrame(step);
     }
 
     // A-B 循环：B 点到达时回跳 A
@@ -804,17 +806,14 @@ window.__APP_VERSION = "20260606-commercial-polish";
     }
 
     // 切歌/暂停/恢复淡入淡出统一入口
+    // 用户设定的音量（滑杆值），淡变结束后恢复到这里；不能用 audio.volume，它此刻正被动画改写
+    var _userVol = 0.8;
     function fadeOnPlay() {
-      if (_fadeStop) _fadeStop();
-      _fadeStop = fadeVolume(_lastVol !== undefined ? _lastVol : 0.8, 300);
+      fadeVolume(_userVol, 300);
     }
     function fadeOnPause() {
-      if (_fadeStop) _fadeStop();
-      _lastVol = audio.volume || 0.8;
-      _fadeStop = fadeVolume(0.0, 300);
+      fadeVolume(0.0, 300);
     }
-    var _fadeStop = null;
-    var _lastVol = 0.8;
 
     // ===== 鏃堕棿鏇存柊 =====
     let isSeeking = false;
@@ -869,6 +868,9 @@ window.__APP_VERSION = "20260606-commercial-polish";
     });
     // 睡眠定时器
     document.getElementById('btnSleep').addEventListener('click', cycleSleepTimer);
+    // B-9: 下载记录按类型过滤
+    var _dlFilter = document.getElementById('dlTypeFilter');
+    if (_dlFilter) _dlFilter.addEventListener('change', function() { if (state.currentView === 'downloads') loadDownloadRecords(); });
     // B-6: A-B 循环
     var _btnAB = document.getElementById('btnABLoop');
     if (_btnAB) _btnAB.addEventListener('click', function() {
@@ -907,7 +909,9 @@ window.__APP_VERSION = "20260606-commercial-polish";
     }
 
     document.getElementById('volumeSlider').addEventListener('input', e => {
-      audio.volume = e.target.value / 100;
+      _userVol = e.target.value / 100;   // 用户设定值 = 淡变恢复目标
+      _fadeToken++;                // 用户手动调音量：正在进行的淡变立即作废（否则会把刚设的值拉回去）
+      audio.volume = _userVol;
       // 鍚屾鍙鍖栭潰鏉块煶閲?
       const vizVol = document.getElementById('vizVolumeSlider');
       if (vizVol) vizVol.value = e.target.value;
@@ -915,12 +919,16 @@ window.__APP_VERSION = "20260606-commercial-polish";
     const vizVolumeSlider = document.getElementById('vizVolumeSlider');
     if (vizVolumeSlider) {
       vizVolumeSlider.addEventListener('input', e => {
-        audio.volume = e.target.value / 100;
+        _userVol = e.target.value / 100;   // 用户设定值 = 淡变恢复目标
+        _fadeToken++;                // 用户手动调音量：正在进行的淡变立即作废（否则会把刚设的值拉回去）
+        audio.volume = _userVol;
         const vol = document.getElementById('volumeSlider');
         if (vol) vol.value = e.target.value;
       });
     }
     audio.addEventListener('play', () => {
+      // 淡入：从当前值回到用户设定音量（上一曲淡出/暂停后音量可能是 0）
+      fadeOnPlay();
       state.isPlaying = true;
       document.getElementById('btnPlay').textContent = '⏸';
       eqBars.classList.remove('stopped');
@@ -933,7 +941,6 @@ window.__APP_VERSION = "20260606-commercial-polish";
       eqBars.classList.add('stopped');
       const vizEq = document.getElementById('vizEqBars');
       if (vizEq) vizEq.classList.add('stopped');
-      if (audio.currentTime > 0 && !audio.ended) _lastVol = _lastVol; // B-6: 暂停时音量已由调用方淡出
     });
     audio.addEventListener('timeupdate', updateTime);
     // B-6: A-B 循环检测（独立监听，B点回跳）
@@ -1357,6 +1364,17 @@ window.__APP_VERSION = "20260606-commercial-polish";
       modalHtml += '请于<strong style="color:var(--primary-start);">24小时内删除</strong><br>';
       modalHtml += '版权归原作者所有';
       modalHtml += '</p>';
+      // B-8: MP3 可选音质（与后端白名单 64/128/192/320 一致，默认 192）；MP4 无音质档位
+      if (type !== 'mp4') {
+        modalHtml += '<div style="display:flex;align-items:center;gap:8px;margin:0 0 18px 0;justify-content:center;">';
+        modalHtml += '<span style="color:var(--text-dim);font-size:0.85rem;">音质</span>';
+        modalHtml += '<select id="dlQualitySelect" style="background:var(--input-bg);color:var(--fg);border:1px solid var(--border);border-radius:8px;padding:6px 10px;font-size:0.85rem;">';
+        var _qnames = { '64': '标准 64k', '128': '较高 128k', '192': '高品 192k', '320': '无损 320k' };
+        ['128', '192', '320', '64'].forEach(function(q) {
+          modalHtml += '<option value="' + q + '"' + (q === '192' ? ' selected' : '') + '>' + _qnames[q] + '</option>';
+        });
+        modalHtml += '</select></div>';
+      }
       modalHtml += '<div style="display:flex;gap:10px;">';
       modalHtml += '<button onclick="confirmDownload()" style="flex:1;padding:12px;background:linear-gradient(135deg,var(--primary-start),var(--primary-end));color:white;border:none;border-radius:8px;cursor:pointer;font-size:0.9rem;font-weight:600;">我已知晓，继续下载</button>';
       modalHtml += '<button onclick="cancelDownload()" style="flex:1;padding:12px;background:var(--input-bg);color:var(--text-dim);border:1px solid var(--border);border-radius:8px;cursor:pointer;font-size:0.9rem;">取消</button>';
@@ -1366,11 +1384,14 @@ window.__APP_VERSION = "20260606-commercial-polish";
       window.__pendingDownload = { song: song, type: type };
     }
     window.confirmDownload = function() {
+      // 先读音质再移除弹窗——下拉框在弹窗里，移除后就找不到了
+      var qsel = document.getElementById('dlQualitySelect');
+      var quality = qsel ? qsel.value : undefined;
       var modal = document.getElementById('downloadDisclaimerModal');
       if (modal) modal.remove();
       var pending = window.__pendingDownload;
       if (pending) {
-        _doDownload(pending.song, pending.type);
+        _doDownload(pending.song, pending.type, quality);
         window.__pendingDownload = null;
       }
     };
@@ -1385,7 +1406,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       showDownloadDisclaimer(song, type);
     };
     // 瀹為檯涓嬭浇閫昏緫锛堜粠downloadSong鎷嗗垎鍑烘潵锛?
-    function _doDownload(song, type) {
+    function _doDownload(song, type, quality) {
       var sid = song._bvid || song.id || '';
       sid = String(sid).replace(/^bilibili_/, '');
       if (!sid) { showToast('无法获取歌曲ID'); return; }
@@ -1400,6 +1421,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
       
       // MP3涓嬭浇
       var url = API + '/download?platform=bilibili&song_id=' + encodeURIComponent(sid) + '&type=mp3';
+      // 音质白名单（与后端一致）；非法值不传，后端回落 192
+      if (quality && ['64', '128', '192', '320'].indexOf(String(quality)) !== -1) url += '&quality=' + encodeURIComponent(quality);
       if (song.title) url += '&title=' + encodeURIComponent(song.title.substring(0, 50));
       if (song.artist) url += '&artist=' + encodeURIComponent(song.artist.substring(0, 50));
       
@@ -1408,6 +1431,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       
       var xhr = new XMLHttpRequest();
       xhr.open('GET', url, true);
+      xhr.setRequestHeader('X-Device-Id', getDeviceId());   // 下载记录按设备分桶
       xhr.responseType = 'blob';
       xhr.timeout = 120000;
       
@@ -1547,6 +1571,73 @@ window.__APP_VERSION = "20260606-commercial-polish";
 
     // ===== 瑙嗗浘鍒囨崲 =====
     // ===== B-7 每日推荐 + 定时开始 =====
+    // ===== B-9 下载记录（本设备） =====
+    function _fmtSize(n) {
+      n = Number(n) || 0;
+      if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+      if (n >= 1024) return Math.round(n / 1024) + ' KB';
+      return n + ' B';
+    }
+    var _dlFilterType = 'all';
+    function loadDownloadRecords() {
+      var songList = document.getElementById('songList');
+      var fEl = document.getElementById('dlTypeFilter');
+      _dlFilterType = fEl ? fEl.value : 'all';
+      songList.innerHTML = '<div class="empty-state"><span class="icon">📥</span><p>加载中…</p></div>';
+      apiFetch(API + '/my/downloads?limit=200').then(function(r) { return r.json(); }).then(function(data) {
+        if (state.currentView !== 'downloads') return;   // 用户已切走
+        var recs = (data && data.records) || [];
+        if (_dlFilterType !== 'all') recs = recs.filter(function(x) { return x.type === _dlFilterType; });
+        songList.innerHTML = '';
+        if (!recs.length) {
+          songList.innerHTML = '<div class="empty-state"><span class="icon">📥</span><p>' + (_dlFilterType === 'all' ? '还没有下载记录' : '没有该类型的下载记录') + '</p></div>';
+          return;
+        }
+        recs.forEach(function(x) {
+          var row = document.createElement('div');
+          row.className = 'song-card';
+          row.setAttribute('data-dl-id', x.id);
+          row.style.cursor = 'default';
+          var type = (x.type || '').toUpperCase();
+          var when = String(x.created_at || '').replace('T', ' ').slice(0, 16);
+          var info = document.createElement('div');
+          info.className = 'song-info';
+          info.innerHTML = '<div class="song-title">' + escapeHtml(x.title || x.song_id || '未知') + '</div>' +
+            '<div class="song-artist">' + escapeHtml(x.artist || '') + ' · ' + escapeHtml(type) + ' · ' + _fmtSize(x.size) + ' · ' + escapeHtml(when) + '</div>';
+          row.appendChild(info);
+          var actions = document.createElement('div');
+          actions.className = 'song-actions';
+          var badge = document.createElement('span');
+          badge.textContent = type;
+          badge.style.cssText = 'font-size:0.7rem;padding:2px 6px;border-radius:4px;background:rgba(102,126,234,0.18);color:var(--fg);';
+          actions.appendChild(badge);
+          var del = document.createElement('button');
+          del.className = 'action-btn';
+          del.textContent = '✕ 删除';
+          del.setAttribute('data-dl-del', '1');
+          del.onclick = function() { deleteDownloadRecord(x.id); };
+          actions.appendChild(del);
+          row.appendChild(actions);
+          songList.appendChild(row);
+        });
+      }).catch(function() {
+        if (state.currentView !== 'downloads') return;
+        songList.innerHTML = '<div class="empty-state"><span class="icon">😩</span><p>加载失败</p></div>';
+      });
+    }
+    function deleteDownloadRecord(id) {
+      apiFetch(API + '/my/downloads/' + id, { method: 'DELETE' }).then(function(r) { return r.json(); }).then(function() {
+        loadDownloadRecords();
+      }).catch(function() { showToast('删除失败'); });
+    }
+    window.clearDownloadRecords = function() {
+      if (!confirm('确定清空本机的全部下载记录？（不会删除已下载的文件）')) return;
+      apiFetch(API + '/my/downloads/clear', { method: 'POST' }).then(function(r) { return r.json(); }).then(function(d) {
+        showToast('已清空 ' + ((d && d.deleted) || 0) + ' 条记录');
+        loadDownloadRecords();
+      }).catch(function() { showToast('清空失败'); });
+    };
+
     function loadRecommend() {
       var songList = document.getElementById('songList');
       songList.innerHTML = '<div class="empty-state"><span class="icon">🎁</span><p>加载推荐中…</p></div>';
@@ -1613,13 +1704,16 @@ window.__APP_VERSION = "20260606-commercial-polish";
         mymusic: '我的音乐',
         favorites: '我的收藏',
         playlists: '我的歌单',
-        recommend: '每日推荐'
+        recommend: '每日推荐',
+        downloads: '下载记录'
       };
       var st = document.getElementById('sectionTitle');
       if (st && titleMap[view]) st.textContent = titleMap[view];
       var multiBtn = document.getElementById('multiSelectToggle');
       if (multiBtn && _downloadsEnabled) {
         multiBtn.style.display = 'flex';
+      var dlBar = document.getElementById('dlToolbar');
+      if (dlBar) dlBar.style.display = (view === 'downloads') ? 'flex' : 'none';
       }
       var songList = document.getElementById('songList');
       if (view === 'favorites') {
@@ -1630,6 +1724,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
         loadPlaylists();
       } else if (view === 'recommend') {
         loadRecommend();
+      } else if (view === 'downloads') {
+        loadDownloadRecords();
       } else if (view === 'search') {
         songList.innerHTML = '<div class="empty-state"><span class="icon">🎵</span><p>输入关键词开始搜索</p></div>';
         // The search page only shows results when actually searched (triggered by search box input)

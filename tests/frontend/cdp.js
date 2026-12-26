@@ -76,6 +76,11 @@ function cleanup() {
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') {
       consoleErrs.push(m.params.args.map(a => a.description || a.value).join(' '));
     }
+    // 自动应答原生对话框：无头环境里 confirm/alert 没人点击会让页面脚本一直挂起。
+    // 默认"确认"；CDP_CONFIRM_ACCEPT=0 时改为"取消"（用于测试取消分支）。
+    if (m.method === 'Page.javascriptDialogOpening') {
+      send('Page.handleJavaScriptDialog', { accept: process.env.CDP_CONFIRM_ACCEPT !== '0' });
+    }
   };
   const send = (method, params = {}) => new Promise(res => { const id = ++seq; pending.set(id, res); ws.send(JSON.stringify({ id, method, params })); });
 

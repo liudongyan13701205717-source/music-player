@@ -628,3 +628,73 @@ def test_download_records_api(client):
     r = client.get("/api/my/downloads", headers={"X-Device-Id": "dldev001"})
     assert r.status_code == 200
     assert isinstance(r.get_json().get("records"), list)
+
+
+def test_mp4_prepare_records_download(client, monkeypatch):
+    """B-9: MP4 异步下载（prepare→status→file）也要写下载记录；并发计数必须真实增减（此前只有 -= 没有 +=）"""
+    from routes import downloads as rd
+    import sources.bilibili as bili
+    import tempfile, os, subprocess, threading, time
+
+    # 桩：B站解析返回可下载地址；下载流直接给本地字节，不走网络、不跑真 ffmpeg
+    tmpdir = tempfile.mkdtemp(prefix="mp4rec_")
+    monkeypatch.setattr(rd, "MP4_TMP_DIR", tmpdir, raising=False)
+
+    class _Resp:
+        status_code = 200
+        headers = {"Content-Length": "4096"}
+        def __init__(self, is_v): self._is_v = is_v
+        def iter_content(self, n): yield bytes(4096 if self._is_v else 2048)
+    class _Sess:
+        headers = {}
+        def get(self, url, timeout=None, stream=None): return _Resp("video" in url)
+    monkeypatch.setattr(bili, "get_bilibili_video", lambda sid, want_both=False: {
+        "durl_video": "http://cdn/video", "dash_audio": "http://cdn/audio"})
+    monkeypatch.setattr(bili, "_make_session", lambda: _Sess())
+
+    seen_active = []           # 任务期间采样到的并发计数
+    def fake_run(cmd, **kw):
+        seen_active.append(rd._PREPARE_ACTIVE)
+        out = cmd[cmd.index("-movflags") - 3] if "-movflags" in cmd else cmd[-1]  # 合并命令里输出路径是最后一个
+        out = cmd[-1]
+        with open(out, "wb") as f:
+            f.write(bytes(8192))
+        return type("R", (), {"returncode": 0})()
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    dev = "mp4recdev001"
+    before = rd._PREPARE_ACTIVE
+    r = client.post("/api/download/prepare?platform=bilibili&song_id=bilibili_MP4A&title=歌MP4A", headers={"X-Device-Id": dev})
+    assert r.status_code == 200, r.get_json()
+    task_id = r.get_json()["task_id"]
+    st = None
+    for _ in range(200):
+        s = client.get("/api/download/status?task_id=" + task_id, headers={"X-Device-Id": dev})
+        st = s.get_json().get("status")
+        if st in ("ready", "error"):
+            break
+        time.sleep(0.05)
+    assert st == "ready", st
+    f = client.get("/api/download/file?task_id=" + task_id, headers={"X-Device-Id": dev})
+    assert f.status_code == 200
+    # 记录在文件端点被请求时写入（浏览器用 <a> 直接触发该端点，这是唯一可靠的成功点）
+    from core.database import get_download_records
+    recs = get_download_records(dev)
+    assert any(x["song_id"] == "bilibili_MP4A" and x["type"] == "mp4" for x in recs), recs
+    # 并发计数：任务运行期间应为 before+1，结束后回到 before
+    assert seen_active and all(v == before + 1 for v in seen_active), seen_active
+    time.sleep(0.2)
+    assert rd._PREPARE_ACTIVE == before, rd._PREPARE_ACTIVE
+
+def test_download_record_timestamp_is_local_time():
+    """B-9: 下载记录时间应为本地时间（与 play_stats.played_at 一致），而非 SQLite CURRENT_TIMESTAMP 的 UTC。
+    在非 UTC 时区上，UTC 与本地时间至少相差一个整小时；本机为 UTC+8。"""
+    import datetime
+    from core.database import add_download_record, get_download_records
+    rid = add_download_record("tsdev001", "bilibili_TS1", "歌TS", "歌手", "mp3", 1, "done")
+    rec = next(r for r in get_download_records("tsdev001") if r["id"] == rid)
+    now_local = datetime.datetime.now()
+    # 记录时间与"此刻本地时间"相差应远小于 1 小时（若存的是 UTC，在 UTC+8 会差 8 小时）
+    ts = datetime.datetime.fromisoformat(str(rec["created_at"]).replace("T", " ")[:19])
+    delta = abs((now_local - ts).total_seconds())
+    assert delta < 600, "created_at=%s now_local=%s diff=%.0fs（应为本地时间）" % (rec["created_at"], now_local, delta)

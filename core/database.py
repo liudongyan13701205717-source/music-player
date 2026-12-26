@@ -628,12 +628,14 @@ def reorder_playlist(pid, user_id, positions):
 # ===== B-9 下载记录 CRUD =====
 
 def add_download_record(device_id, song_id, title="", artist="", dl_type="mp3", size=0, status="done"):
-    """插入一条下载记录，返回新记录 id"""
+    """插入一条下载记录，返回新记录 id。created_at 用本地时间（与 play_stats.played_at 一致；
+    不用 SQLite 的 CURRENT_TIMESTAMP，那是 UTC，界面上会差一个时区）"""
     conn = get_db()
     try:
+        created = datetime.datetime.now().isoformat(sep=" ", timespec="seconds")
         cur = conn.execute(
-            "INSERT INTO download_records (device_id, song_id, title, artist, type, size, status) VALUES (?,?,?,?,?,?,?)",
-            (str(device_id or "default"), song_id, title, artist, dl_type, int(size or 0), status))
+            "INSERT INTO download_records (device_id, song_id, title, artist, type, size, status, created_at) VALUES (?,?,?,?,?,?,?,?)",
+            (str(device_id or "default"), song_id, title, artist, dl_type, int(size or 0), status, created))
         conn.commit()
         return cur.lastrowid
     finally:

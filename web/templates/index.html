@@ -57,7 +57,20 @@
           <span class="icon">🎁</span>
           <span>每日推荐</span>
         </div>
+        <div class="quick-link" data-view="downloads" onclick="switchView('downloads')" id="downloadsLink">
+          <span class="icon">📥</span>
+          <span>下载记录</span>
+        </div>
 
+      </div>
+      <!-- B-9 下载记录工具条：按类型过滤 + 清空 -->
+      <div id="dlToolbar" style="display:none;align-items:center;gap:6px;padding:6px 12px 0 12px;">
+        <select id="dlTypeFilter" style="flex:1;background:var(--card);border:1px solid var(--border);border-radius:6px;color:var(--fg);padding:3px;font-size:0.72rem;">
+          <option value="all">全部类型</option>
+          <option value="mp3">MP3</option>
+          <option value="mp4">MP4</option>
+        </select>
+        <button onclick="clearDownloadRecords()" id="dlClearBtn" style="flex:1;padding:3px 0;background:var(--card);border:1px solid var(--border);border-radius:6px;color:var(--fg);cursor:pointer;font-size:0.72rem;">清空记录</button>
       </div>
       <!-- B-7 定时播放：定时开始（到点自动播放推荐/歌单第一首） -->
       <div class="sched-section" style="padding:8px 12px;">

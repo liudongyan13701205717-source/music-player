@@ -30,7 +30,10 @@ function check(name, cond, detail) {
 function group(title) { console.log('\n[' + title + ']'); }
 
 // ---------- 在真实页面里执行脚本 ----------
-function run(label, js, initJs) {
+// 在真实页面里执行脚本（可 async），返回 Promise。
+// 注意：execFileSync 会阻塞 Node 事件循环，所以页面脚本内不能 fetch() 回打本服务；
+//       需要后端数据时，在 runAsync 之外用 api() 请求。
+async function runAsync(label, js, initJs) {
   const jsFile = path.join(os.tmpdir(), 'music_fe_' + label + '.js');
   fs.writeFileSync(jsFile, js);
   let initFile = null;
@@ -60,9 +63,9 @@ const want = (cond, name, detail) => check(name, !!cond, cond ? undefined : deta
 // =====================================================================
 // 1. 页面初始化（回归：初始化曾被异常静默中断，导致其后所有事件绑定失效）
 // =====================================================================
-function testInit() {
+async function testInit() {
   group('init 页面初始化');
-  const r = run('load', `(() => {
+  const r = await runAsync('load', `(() => {
     const a = document.getElementById('audio');
     const ids = ['btnPlay','btnPrev','btnNext','btnMode','btnSpeed','btnSleep','btnLyrics','btnABLoop','volumeSlider','gainSlider',
                  'progressBar','currentTime','duration','searchBox','songList','sectionTitle'];
@@ -82,9 +85,9 @@ function testInit() {
 // =====================================================================
 // 2. 播放控制
 // =====================================================================
-function testPlayerControls() {
+async function testPlayerControls() {
   group('player 播放控制');
-  const r = run('mode', `(() => {
+  const r = await runAsync('mode', `(() => {
     const b = document.getElementById('btnMode');
     const seq = [];
     for (let i = 0; i < 4; i++) { b.click(); seq.push(b.textContent); }
@@ -102,9 +105,9 @@ function testPlayerControls() {
 // =====================================================================
 // 3. 侧栏视图切换
 // =====================================================================
-function testViews() {
+async function testViews() {
   group('views 侧栏视图');
-  const r = run('views', `(async () => {
+  const r = await runAsync('views', `(async () => {
     const out = {};
     for (const v of ['favorites','mymusic','playlists','recommend','search']) {
       document.querySelector('.quick-link[data-view="' + v + '"]').click();
@@ -132,9 +135,9 @@ function testViews() {
 // =====================================================================
 // 4. 定时播放（B-7）
 // =====================================================================
-function testSchedule() {
+async function testSchedule() {
   group('schedule 定时播放');
-  const r = run('sched', `(async () => {
+  const r = await runAsync('sched', `(async () => {
     const set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); };
     // 不填时间直接启用 → 应提示并保持未启用
     document.getElementById('schedTime').value = '';
@@ -194,9 +197,9 @@ const AUDIO_STUB = `
 })();
 `;
 
-function testMediaKeys() {
+async function testMediaKeys() {
   group('b6-mediakeys 媒体键');
-  const r = run('b6media', `(() => {
+  const r = await runAsync('b6media', `(() => {
     const a = document.getElementById('audio'); const h = window.__msHandlers || {}; const names = Object.keys(h);
     const out = { names };
     a.src = 'blob:test';                                  // 真实场景：已有音源
@@ -226,9 +229,9 @@ function testMediaKeys() {
   want(s.seekBackFloor === 0, '媒体键 seek：不越过 0 秒', s.seekBackFloor);
 }
 
-function testABLoop() {
+async function testABLoop() {
   group('b6-abloop A-B 循环');
-  const r = run('b6ab', `(() => {
+  const r = await runAsync('b6ab', `(() => {
     const a = document.getElementById('audio'); a.src = 'blob:test'; window.__stub.duration = 200;
     const bar = () => getComputedStyle(document.getElementById('abLoopBar')).display;
     const out = { barBefore: bar() };
@@ -260,9 +263,9 @@ function testABLoop() {
   want(/1:40/.test(s.abToggleLabel), '主按钮 AB：用当前位置设 A 点', s.abToggleLabel);
 }
 
-function testGainAndViz() {
+async function testGainAndViz() {
   group('b6-gain 增益（与可视化共存）');
-  const r = run('b6gain', `(async () => {
+  const r = await runAsync('b6gain', `(async () => {
     const out = { ac: typeof AudioContext };
     if (typeof AudioContext === 'undefined') return out;
     // 记录 createMediaElementSource 被调用的次数（对同一元素第二次调用会抛 InvalidStateError）
@@ -297,9 +300,9 @@ function testGainAndViz() {
        '增益：GainNode 实际放大倍数 1.5 → 2.0 → 1.0（声音真的被放大）', [s.gain150, s.gain200, s.gain100]);
 }
 
-function testFade() {
+async function testFade() {
   group('b6-fade 淡入淡出');
-  const r = run('b6fade', `(async () => {
+  const r = await runAsync('b6fade', `(async () => {
     const a = document.getElementById('audio'); a.src = 'blob:test';
     const vs = document.getElementById('volumeSlider');
     const setV = (el, v) => { el.value = String(v); el.dispatchEvent(new Event('input', { bubbles: true })); };
@@ -329,11 +332,174 @@ function testFade() {
   want(s.volAfterEnded > 0.3, '一曲播完（ended）后音量不会卡在 0，下一首有声', { before: s.volBeforeEnded, after: s.volAfterEnded });
 }
 
+// ---------- 后端请求（造数据 / 校验，直接打临时服务） ----------
+async function api(method, path, deviceId, body) {
+  const r = await fetch(BASE.replace(/\/$/, '') + path, {
+    method, headers: Object.assign({ 'X-Device-Id': deviceId }, body ? { 'Content-Type': 'application/json' } : {}),
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await r.text();
+  let json = null; try { json = JSON.parse(text); } catch (e) {}
+  return { status: r.status, json, text: text.slice(0, 200) };
+}
+// 页面脚本执行前固定设备 ID（否则每次全新配置目录都会生成新 ID，看不到预置数据）
+const FIXED_DEV = 'fedev0123456789abcdef0123456789';
+const DEV_INIT = `try { localStorage.setItem('music_device_id', ${JSON.stringify(FIXED_DEV)}); } catch (e) {}`;
+
+// =====================================================================
+// 5. 下载记录（B-9）：列表 / 按类型过滤 / 单删 / 清空
+// =====================================================================
+async function testDownloadRecords() {
+  group('downloads 下载记录');
+  // 预置 3 条记录（2 条 mp3、1 条 mp4）——直接写临时数据库（服务进程的 MUSIC_DB_PATH）
+  const py = `
+import os, sys, sqlite3
+db = os.path.join(${JSON.stringify(tmp)}, "smoke.db")
+c = sqlite3.connect(db)
+c.execute("DELETE FROM download_records WHERE device_id=?", (${JSON.stringify(FIXED_DEV)},))
+for sid, title, artist, typ, size in [
+    ("bilibili_BV1dlA001", "夜曲", "歌手甲", "mp3", 3145728),
+    ("bilibili_BV1dlA002", "青花瓷", "歌手乙", "mp3", 4194304),
+    ("bilibili_BV1dlA003", "稻香MV", "歌手丙", "mp4", 52428800),
+]:
+    c.execute("INSERT INTO download_records (device_id, song_id, title, artist, type, size, status) VALUES (?,?,?,?,?,?,?)",
+              (${JSON.stringify(FIXED_DEV)}, sid, title, artist, typ, size, "done"))
+c.commit(); c.close()
+`;
+  try { execFileSync(process.env.PYTHON || 'python', ['-c', py], { stdio: ['ignore', 'pipe', 'pipe'] }); }
+  catch (e) { check('预置下载记录', false, String(e.stderr || e.message).slice(0, 300)); return; }
+
+  const r = await runAsync('downloads', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const out = {};
+    const link = document.querySelector('.quick-link[data-view="downloads"]');
+    out.linkExists = !!link;
+    if (!link) return out;
+    link.click(); await wait(800);
+    out.title = document.getElementById('sectionTitle').textContent;
+    const list = document.getElementById('songList');
+    out.rowsAll = list.querySelectorAll('[data-dl-id]').length;
+    out.textAll = list.innerText.replace(/\\s+/g, ' ').slice(0, 200);
+    // 按类型过滤
+    const filter = document.getElementById('dlTypeFilter');
+    out.filterExists = !!filter;
+    if (filter) {
+      filter.value = 'mp4'; filter.dispatchEvent(new Event('change', { bubbles: true })); await wait(200);
+      out.rowsMp4 = list.querySelectorAll('[data-dl-id]').length; out.textMp4 = list.innerText.replace(/\\s+/g, ' ').slice(0, 120);
+      filter.value = 'mp3'; filter.dispatchEvent(new Event('change', { bubbles: true })); await wait(200);
+      out.rowsMp3 = list.querySelectorAll('[data-dl-id]').length;
+      filter.value = 'all'; filter.dispatchEvent(new Event('change', { bubbles: true })); await wait(200);
+    }
+    // 单删第一行
+    const first = list.querySelector('[data-dl-id]');
+    out.firstId = first ? first.getAttribute('data-dl-id') : null;
+    const delBtn = first ? first.querySelector('[data-dl-del]') : null;
+    out.delBtnExists = !!delBtn;
+    if (delBtn) { delBtn.click(); await wait(700); }
+    out.rowsAfterDel = list.querySelectorAll('[data-dl-id]').length;
+    // 清空
+    const clearBtn = document.getElementById('dlClearBtn');
+    out.clearBtnExists = !!clearBtn;
+    if (clearBtn) { clearBtn.click(); await wait(800); }
+    out.rowsAfterClear = list.querySelectorAll('[data-dl-id]').length;
+    out.textAfterClear = list.innerText.replace(/\\s+/g, ' ').slice(0, 120);
+    return out;
+  })()`, DEV_INIT);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(s.linkExists, '侧栏有「下载记录」入口', s.linkExists);
+  want(s.title === '下载记录', '视图标题为「下载记录」', s.title);
+  want(s.rowsAll === 3, '列表显示全部 3 条记录', { rows: s.rowsAll, text: s.textAll });
+  want(/夜曲/.test(s.textAll) && /稻香MV/.test(s.textAll) && /歌手甲/.test(s.textAll), '记录行显示标题与歌手', s.textAll);
+  want(/MP3|mp3/.test(s.textAll) && /MP4|mp4/.test(s.textAll), '记录行显示类型', s.textAll);
+  want(/[0-9]+(\.[0-9]+)? ?(MB|KB)/i.test(s.textAll), '记录行显示文件大小（带单位）', s.textAll);
+  want(s.filterExists && s.rowsMp4 === 1 && s.rowsMp3 === 2, '按类型过滤：mp4→1 条，mp3→2 条', { mp4: s.rowsMp4, mp3: s.rowsMp3, text: s.textMp4 });
+  want(s.delBtnExists && s.rowsAfterDel === 2, '单删一条后剩 2 条', { before: 3, after: s.rowsAfterDel });
+  want(s.clearBtnExists && s.rowsAfterClear === 0, '清空后列表为空', s.rowsAfterClear);
+  want(/暂无|没有/.test(s.textAfterClear) && !/夜曲/.test(s.textAfterClear), '清空后显示空状态文案', s.textAfterClear);
+  // 后端也必须真的删了（不能只是界面隐藏）
+  const after = await api('GET', '/api/my/downloads', FIXED_DEV);
+  want(after.json && after.json.records.length === 0, '后端记录已清空（界面与数据一致）', after.text);
+}
+
+// =====================================================================
+// 6. 下载弹窗：MP3 可选音质，且音质值真的传给后端
+// =====================================================================
+async function testDownloadQuality() {
+  group('dl-quality 下载音质');
+  const r = await runAsync('dlquality', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const out = {};
+    const reqs = [];
+    const origOpen = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function(m, u) { reqs.push(String(u)); return origOpen.apply(this, arguments); };
+    const song = { id: 'bilibili_BV1qzQ001', _bvid: 'BV1qzQ001', title: '测试歌', artist: '测试歌手' };
+    // MP3 弹窗：应有音质选择
+    window.downloadSong(song, 'mp3'); await wait(100);
+    const sel = document.getElementById('dlQualitySelect');
+    out.mp3HasQuality = !!sel;
+    out.mp3Options = sel ? [...sel.options].map(o => o.value) : [];
+    out.mp3Default = sel ? sel.value : null;
+    if (sel) sel.value = '320';
+    window.confirmDownload(); await wait(600);
+    out.mp3Url = reqs.pop() || '';
+    // MP4 弹窗：不应出现音质选择（视频无音质档位）
+    window.downloadSong(song, 'mp4'); await wait(100);
+    out.mp4HasQuality = !!document.getElementById('dlQualitySelect');
+    window.cancelDownload(); await wait(50);
+    out.modalGoneAfterCancel = !document.getElementById('downloadDisclaimerModal');
+    return out;
+  })()`, DEV_INIT);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(s.mp3HasQuality, 'MP3 下载弹窗有音质选择', s.mp3HasQuality);
+  want(s.mp3Options.join(',') === '128,192,320,64' || (s.mp3Options.length === 4 && ['64', '128', '192', '320'].every(v => s.mp3Options.includes(v))),
+       '音质选项为 64/128/192/320（与后端白名单一致）', s.mp3Options);
+  want(s.mp3Default === '192', '默认音质 192k', s.mp3Default);
+  want(/[?&]quality=320(&|$)/.test(s.mp3Url), '选择的音质真的出现在下载请求里 (quality=320)', s.mp3Url);
+  want(!s.mp4HasQuality, 'MP4 弹窗不显示音质选择', s.mp4HasQuality);
+  want(s.modalGoneAfterCancel, '取消后弹窗关闭', s.modalGoneAfterCancel);
+}
+
+// =====================================================================
+// 4b. 淡入淡出的健壮性：快速连续点击会让多段动画重叠（曾抛 IndexSizeError: volume -0.0016）
+// =====================================================================
+async function testFadeStress() {
+  group('b6-fade-stress 淡入淡出（快速连点）');
+  const r = await runAsync('b6fadestress', `(async () => {
+    const a = document.getElementById('audio'); a.src = 'blob:test';
+    const btn = document.getElementById('btnPlay');
+    const vs = document.getElementById('volumeSlider');
+    vs.value = '40'; vs.dispatchEvent(new Event('input', { bubbles: true }));
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    a.play(); await wait(30);
+    // 记录过程中出现过的越界音量（真实 setter 会抛 IndexSizeError；这里直接观察 volume 属性）
+    const bad = []; let last = a.volume, frames = 0;
+    const obs = setInterval(() => { frames++; if (a.volume < 0 || a.volume > 1 || isNaN(a.volume)) bad.push(a.volume); last = a.volume; }, 5);
+    // 快速连点 12 次，间隔远小于 300ms 淡变时长 → 多段动画重叠
+    for (let i = 0; i < 12; i++) { btn.click(); await wait(25 + (i % 3) * 10); }
+    await wait(100);
+    const midVol = a.volume; const midPaused = a.paused;
+    await wait(600);   // 等所有动画收敛
+    clearInterval(obs);
+    // 收敛后状态必须自洽：正在播放 → 音量回到用户设定的 40%；暂停 → 音量为 0
+    a.play(); await wait(600);
+    const settledPlaying = a.volume;
+    return { bad, midVol, midPaused, settledPlaying, frames };
+  })()`, AUDIO_STUB);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(s.bad.length === 0, '快速连点：音量始终在 [0,1] 内（不出现负数/NaN）', s.bad.slice(0, 5));
+  want(s.frames > 20, '前置：观察窗口有效', s.frames);
+  want(Math.abs(s.settledPlaying - 0.4) < 0.02, '连点结束后恢复播放：音量回到用户设定的 40%', { got: s.settledPlaying });
+}
+
 // =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, views: testViews, schedule: testSchedule,
-                'b6-media': testMediaKeys, 'b6-ab': testABLoop, 'b6-gain': testGainAndViz, 'b6-fade': testFade };
+                'b6-media': testMediaKeys, 'b6-ab': testABLoop, 'b6-gain': testGainAndViz, 'b6-fade': testFade,
+                downloads: testDownloadRecords, 'dl-quality': testDownloadQuality, 'b6-stress': testFadeStress };
 const selected = Object.keys(tests).filter(k => !ONLY || k.includes(ONLY));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLY); process.exit(2); }
 
@@ -361,7 +527,7 @@ process.on('exit', () => { try { py.kill(); } catch (e) {} try { fs.rmSync(tmp, 
   }
   if (!up) { console.error('临时服务启动失败:\n' + (pyErr || '(无输出)').slice(-1500)); process.exit(2); }
   console.log('前端冒烟 @ ' + BASE + '  (' + selected.length + ' 组)');
-  for (const k of selected) tests[k]();
+  for (const k of selected) await tests[k]();
   console.log('\n' + passed + ' passed, ' + failed + ' failed' + (failed ? '\n失败: ' + failures.join(' | ') : '') + '\n截图: ' + SHOTS);
   process.exit(failed ? 1 : 0);
 })();
