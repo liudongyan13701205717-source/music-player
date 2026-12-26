@@ -687,6 +687,13 @@ window.__APP_VERSION = "20260606-commercial-polish";
       if (prev < 0) prev = state.queue.length - 1;
       playAtIndex(prev);
     }
+    function toggleMode() {
+      state.playMode = (state.playMode + 1) % 3;
+      const icons = ['🔘', '🔣', '🔯'];
+      const names = ['随机', '顺序', '单曲'];
+      document.getElementById('btnMode').textContent = icons[state.playMode];
+      showToast('播放模式：' + names[state.playMode]);
+    }
 
     // ===== B-6 播放进阶 =====
     var _abLoop = { enabled: false, a: 0, b: 0 };
