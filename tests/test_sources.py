@@ -39,9 +39,12 @@ class TestProviderRegistry:
         assert "bilibili" in names
 
     def test_legacy_registry_functions_still_work(self):
-        """回归：register_source / search_source / get_all_sources 签名与行为不变"""
-        from sources import get_all_sources, search_source
-        assert get_all_sources() == ["bilibili"]
+        """回归：register_source / search_source / get_all_sources 签名与行为不变。
+        get_all_sources 必须返回所有已启用源的名字（含 bilibili）——源的数量随接入变化，不写死。"""
+        from sources import get_all_sources, get_providers, search_source
+        all_names = get_all_sources()
+        assert "bilibili" in all_names
+        assert all_names == [p.name for p in get_providers(enabled_only=True)]
         assert callable(search_source)
 
 
