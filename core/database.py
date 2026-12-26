@@ -143,8 +143,39 @@ def init_db():
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )""")
     c.execute("CREATE INDEX IF NOT EXISTS idx_dl_records_device ON download_records(device_id, created_at)")
+    # === 应用设置（键值） ===
+    c.execute("""CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )""")
     conn.commit()
     conn.close()
+
+
+# ===== 应用设置（键值） =====
+
+def get_setting(key, default=None):
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT value FROM app_settings WHERE key=?", (key,)).fetchone()
+        return row["value"] if row else default
+    except Exception:  # noqa: BLE001 — 表尚未建立
+        return default
+    finally:
+        conn.close()
+
+
+def set_setting(key, value):
+    conn = get_db()
+    try:
+        conn.execute(
+            "INSERT INTO app_settings (key, value, updated_at) VALUES (?,?,CURRENT_TIMESTAMP) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=CURRENT_TIMESTAMP",
+            (key, str(value)))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 

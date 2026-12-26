@@ -42,8 +42,15 @@ def create_app():
     from routes.playlists import bp as bp_playlists
     from routes.lyrics import bp as bp_lyrics
     from routes.my import bp as bp_my
-    for bp in (bp_main, bp_auth, bp_search, bp_player, bp_favorites, bp_admin, bp_downloads, bp_playlists, bp_lyrics, bp_my):
+    from routes.sources import bp as bp_sources, load_source_settings
+    for bp in (bp_main, bp_auth, bp_search, bp_player, bp_favorites, bp_admin, bp_downloads, bp_playlists, bp_lyrics, bp_my, bp_sources):
         app.register_blueprint(bp)
+
+    # ── 恢复音源开关（用户关闭的音源重启后仍关闭） ──
+    try:
+        load_source_settings()
+    except Exception:
+        pass
 
     # ── 启动时备份数据库（保留最近5个） ──
     _backup_dir = os.path.join(os.path.expanduser("~"), "music_player_secure_data")

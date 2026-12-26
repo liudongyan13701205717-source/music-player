@@ -400,6 +400,17 @@ window.__APP_VERSION = "20260606-commercial-polish";
       if (panel) panel.style.display = 'none';
     }
 
+    // ===== 多音源：显示名与标签 =====
+    var _SOURCE_NAMES = { bilibili: '哔哩哔哩', netease: '网易云音乐' };
+    function sourceDisplayName(platform) {
+      return _SOURCE_NAMES[platform] || platform || '未知音源';
+    }
+    function sourceBadge(song) {
+      var p = song && song.platform;
+      if (!p || p === 'bilibili') return '';                 // 默认源不加标签，保持原样
+      return ' <span class="source-badge" data-source="' + escapeHtml(p) + '" style="margin-left:6px;font-size:0.68rem;padding:1px 6px;border-radius:4px;background:rgba(102,126,234,0.18);color:var(--text-dim);">' + escapeHtml(sourceDisplayName(p)) + '</span>';
+    }
+
     function renderSongs(songs) {
       const list = document.getElementById('songList');
       if (!songs || songs.length === 0) {
@@ -440,7 +451,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
         card.appendChild(cover);
         const info = document.createElement('div');
         info.className = 'song-info';
-        info.innerHTML = '<div class="song-title">' + (song.rank ? '<span style="color:#ffa500;font-weight:700;margin-right:4px;">#' + song.rank + '</span>' : '') + escapeHtml(song.title || '未知') + (song._reason ? '<span class="recommend-badge">' + escapeHtml(song._reason) + '</span>' : '') + (song.plays ? '<span class="recommend-badge">🎟' + song.plays + '次</span>' : '') + '</div><div class="song-artist">' + escapeHtml(song.artist || '') + '</div>';
+        info.innerHTML = '<div class="song-title">' + (song.rank ? '<span style="color:#ffa500;font-weight:700;margin-right:4px;">#' + song.rank + '</span>' : '') + escapeHtml(song.title || '未知') + (song._reason ? '<span class="recommend-badge">' + escapeHtml(song._reason) + '</span>' : '') + (song.plays ? '<span class="recommend-badge">🎟' + song.plays + '次</span>' : '') + '</div><div class="song-artist">' + escapeHtml(song.artist || '') + sourceBadge(song) + '</div>';
         card.appendChild(info);
         const actions = document.createElement('div');
         actions.className = 'song-actions';
@@ -559,6 +570,12 @@ window.__APP_VERSION = "20260606-commercial-polish";
           return;
         }
         // 纭繚姝屾洸鍦ㄩ槦鍒椾腑锛堥槻姝㈡帹鑽?鎺掕涓偣鎾斁鍏ョ┖闃熷垪瀵艰嚧鍒囨瓕寮傚父锛?
+        // 多音源回退：后端在原音源播不了时改用另一音源的同一首歌
+        var _fbNote = '';
+        if (data.fallback && data.song) {
+          song = Object.assign({}, song, data.song);   // 之后的高亮/队列都用实际播放的那条
+          _fbNote = '（原音源无法播放，已切换到' + sourceDisplayName(data.song.platform) + '）';
+        }
         var songId = song._bvid || song.id || '';
         var qIdx = state.queue.findIndex(function(s) { return (s._bvid || s.id) === songId; });
         if (qIdx === -1) {
@@ -567,7 +584,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
         }
         state.currentIndex = qIdx;
         // 鎾斁鎴愬姛
-        showToast('正在播放: ' + escapeHtml(song.title || '未知'));
+        showToast('正在播放: ' + escapeHtml(song.title || '未知') + _fbNote);
         // 鍋滄褰撳墠闊抽骞堕噸缃紙浠呭湪鏈夋湁鏁坰rc鏃舵墠閲嶇疆锛岄伩鍏嶅悗鍙版爣绛鹃〉NotAllowedError锛?
         if (audio.src) {
           audio.pause();
@@ -1916,6 +1933,39 @@ window.__APP_VERSION = "20260606-commercial-polish";
           .then(r => r.json()).then(function() { showToast('已添加到 ' + pls[idx].name); }).catch(function() { showToast('添加失败'); });
       });
     }
+
+    // ===== 多音源开关 =====
+    function loadSourceToggles() {
+      var box = document.getElementById('sourceToggles');
+      if (!box) return;
+      apiFetch(API + '/sources').then(function(r) { return r.json(); }).then(function(d) {
+        var list = (d && d.sources) || [];
+        if (list.length <= 1) { box.innerHTML = ''; return; }   // 只有一个源时不显示
+        box.innerHTML = '';
+        list.forEach(function(s) {
+          var row = document.createElement('label');
+          row.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:0.75rem;color:var(--fg);cursor:pointer;';
+          var cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.checked = !!s.enabled;
+          cb.setAttribute('data-source-toggle', s.name);
+          cb.onchange = function() { toggleSource(s.name, cb); };
+          row.appendChild(cb);
+          row.appendChild(document.createTextNode(s.display_name || s.name));
+          box.appendChild(row);
+        });
+      }).catch(function() {});
+    }
+    function toggleSource(name, cb) {
+      apiFetch(API + '/sources/' + encodeURIComponent(name) + '/toggle', { method: 'POST' })
+        .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, d: d }; }); })
+        .then(function(res) {
+          if (!res.ok) { cb.checked = !cb.checked; showToast((res.d && res.d.error) || '切换失败'); return; }
+          cb.checked = !!res.d.enabled;
+          showToast(res.d.enabled ? '已启用 ' + sourceDisplayName(name) : '已关闭 ' + sourceDisplayName(name));
+        }).catch(function() { cb.checked = !cb.checked; showToast('切换失败'); });
+    }
+    try { loadSourceToggles(); } catch(e) {}
 
     getDeviceId();
     maybeClaimDefault();

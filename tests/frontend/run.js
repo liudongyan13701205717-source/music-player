@@ -495,11 +495,115 @@ async function testFadeStress() {
 }
 
 // =====================================================================
+// 7. 多音源（Task 6）：平台标签 / 回退提示 / 音源开关
+// =====================================================================
+const NETEASE_SONG = { id: 'netease_1945895728', platform: 'netease', source_name: 'netease', title: '夜曲', artist: '周杰伦', duration: 226, cover_url: '' };
+const BILIBILI_SONG = { id: 'bilibili_BV1x', _bvid: 'BV1x', platform: 'bilibili', title: '夜曲', artist: '某UP主', duration: 226, cover_url: '' };
+
+async function testSourceBadge() {
+  group('sources 平台标签');
+  const r = await runAsync('srcbadge', `(() => {
+    renderSongs(${JSON.stringify([NETEASE_SONG, BILIBILI_SONG])});
+    const cards = [...document.querySelectorAll('#songList .song-card')];
+    return cards.map(c => ({ badge: (c.querySelector('.source-badge') || {}).textContent || null, artist: (c.querySelector('.song-artist') || {}).textContent }));
+  })()`);
+  if (!healthy(r) || !r.result) return;
+  const [ne, bi] = r.result;
+  want(ne && /网易云/.test(ne.badge || ''), '网易云的歌显示"网易云音乐"标签', ne);
+  want(bi && bi.badge === null, 'B 站的歌不加标签（保持原样）', bi);
+  want(ne && /周杰伦/.test(ne.artist), '标签不破坏歌手名', ne);
+}
+
+async function testFallbackNotice() {
+  group('sources 回退提示');
+  // 拦住 /api/player/url，返回一个 fallback 响应；同时拦截 /api/stream/* 避免真实拉流
+  const initJs = `
+    (() => {
+      window.__played = [];
+      const origFetch = window.fetch;
+      window.fetch = function(u, o) {
+        const url = String(u);
+        if (url.indexOf('/api/player/url') !== -1) {
+          window.__played.push(JSON.parse(o.body).song.id);
+          return Promise.resolve(new Response(JSON.stringify({ url: '/api/stream/netease?id=9', fallback: true, fallback_from: 'bilibili', song: { id: 'netease_9', platform: 'netease', title: '夜曲', artist: '周杰伦', duration: 226, cover_url: '' } }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        if (url.indexOf('/api/stream/') !== -1) {
+          // 最小合法 WAV：44 字节头 + 8000 样本静音。空 body 会让 <audio> 触发 error，盖掉要验证的提示。
+          const buf = new Uint8Array(44 + 8000);const dv = new DataView(buf.buffer);
+          const w = (o, v) => dv.setUint16(o, v, true), dw = (o, v) => dv.setUint32(o, v, true);
+          buf.set([0x52,0x49,0x46,0x46], 0); dw(4, 36 + 8000); buf.set([0x57,0x41,0x56,0x45], 8);
+          buf.set([0x66,0x6d,0x74,0x20], 12); dw(16, 16); w(20, 1); w(22, 1); dw(24, 8000); dw(28, 8000); w(32, 1); w(34, 8);
+          buf.set([0x64,0x61,0x74,0x61], 36); dw(40, 8000);
+          return Promise.resolve(new Response(buf, { status: 200, headers: { 'Content-Type': 'audio/wav' } }));
+        }
+        return origFetch.apply(this, arguments);
+      };
+      // 媒体元素的资源加载不走 window.fetch；拦截 src setter，避免它真的去请求流
+      // （否则会触发 '媒体链接无效' 的 error 提示，盖掉要验证的那条）
+      (() => {
+        const proto = HTMLMediaElement.prototype;
+        const store = new WeakMap();
+        Object.defineProperty(proto, 'src', {
+          configurable: true,
+          get() { return store.has(this) ? store.get(this) : ''; },
+          set(v) { store.set(this, String(v)); },
+        });
+      })();
+      HTMLMediaElement.prototype.play = function() { this.dispatchEvent(new Event('play')); return Promise.resolve(); };
+      HTMLMediaElement.prototype.load = function() {};
+    })();
+  `;
+  const r = await runAsync('srcfallback', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    playSong(${JSON.stringify(BILIBILI_SONG)});
+    await wait(1200);
+    return { toast: document.getElementById('toast').textContent, src: document.getElementById('audio').src || '',
+             nowTitle: document.getElementById('nowTitle').textContent, played: window.__played };
+  })()`, initJs);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(/切换到.*网易云/.test(s.toast), '回退时提示"已切换到网易云音乐"', s.toast);
+  want(/stream\/netease\?id=9/.test(s.src), '实际播放的是备选音源的流', s.src);
+}
+
+async function testSourceToggles() {
+  group('sources 音源开关');
+  const before = await api('GET', '/api/sources');
+  const r = await runAsync('srctoggle', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    await wait(600);                                          // 等开关渲染
+    const box = document.getElementById('sourceToggles');
+    const cbs = [...document.querySelectorAll('[data-source-toggle]')];
+    const out = { rendered: !!box && cbs.length > 0, names: cbs.map(c => c.getAttribute('data-source-toggle')), checked: cbs.map(c => c.checked) };
+    const ne = cbs.find(c => c.getAttribute('data-source-toggle') === 'netease');
+    if (ne) { ne.checked = false; ne.dispatchEvent(new Event('change', { bubbles: true })); await wait(800); }
+    out.afterOff = { toast: document.getElementById('toast').textContent, checked: ne ? ne.checked : null };
+    return out;
+  })()`);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(s.rendered, '侧栏渲染出音源开关', s);
+  want(s.names.includes('netease'), '网易云有开关', s.names);
+  want(s.checked.every(Boolean), '初始全部启用', s.checked);
+  want(/关闭.*网易云/.test(s.afterOff.toast) && s.afterOff.checked === false, '关闭网易云：提示并更新复选框', s.afterOff);
+  const after = await api('GET', '/api/sources');
+  const ne = (after.json && after.json.sources || []).find(x => x.name === 'netease');
+  want(ne && ne.enabled === false, '后端状态同步为关闭', ne);
+  // 关闭后搜索结果不含网易云
+  const search = await api('GET', '/api/search?q=' + encodeURIComponent('夜曲 周杰伦') + '&limit=10');
+  const plats = ((search.json && search.json.results) || []).map(x => x.platform);
+  want(plats.length > 0 && !plats.includes('netease'), '关闭网易云后搜索结果不含它', plats);
+  // 恢复：再打开，别影响后面的测试
+  await api('POST', '/api/sources/netease/toggle');
+}
+
+// =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, views: testViews, schedule: testSchedule,
                 'b6-media': testMediaKeys, 'b6-ab': testABLoop, 'b6-gain': testGainAndViz, 'b6-fade': testFade,
-                downloads: testDownloadRecords, 'dl-quality': testDownloadQuality, 'b6-stress': testFadeStress };
+                downloads: testDownloadRecords, 'dl-quality': testDownloadQuality, 'b6-stress': testFadeStress,
+                'src-badge': testSourceBadge, 'src-fallback': testFallbackNotice, 'src-toggle': testSourceToggles };
 const selected = Object.keys(tests).filter(k => !ONLY || k.includes(ONLY));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLY); process.exit(2); }
 
