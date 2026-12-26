@@ -698,3 +698,42 @@ def test_download_record_timestamp_is_local_time():
     ts = datetime.datetime.fromisoformat(str(rec["created_at"]).replace("T", " ")[:19])
     delta = abs((now_local - ts).total_seconds())
     assert delta < 600, "created_at=%s now_local=%s diff=%.0fs（应为本地时间）" % (rec["created_at"], now_local, delta)
+
+def test_qq_lyrics_uses_live_search_endpoint(monkeypatch):
+    """回归：QQ 歌词源曾使用已下线的 client_search_cp（2026-12-26 实测 HTTP 500），静默返回空。
+    QQ 歌词必须走当前可用的搜索接口 u.y.qq.com/cgi-bin/musicu.fcg（music.search.SearchCgiService）。"""
+    import json as _json
+    import sources.bilibili as blib
+    calls = []
+
+    class _Resp:
+        def __init__(self, body, status=200):
+            self._body, self.status_code, self.text = body, status, body
+
+        def json(self):
+            return _json.loads(self._body)
+
+    search_body = _json.dumps({
+        "code": 0,
+        "req": {"code": 0, "data": {"body": {"item_song": [
+            {"id": 1, "mid": "SONGMID01", "name": "晴天", "singer": [{"id": 1, "name": "周杰伦"}]}]}}},
+    })
+    lyric_body = _json.dumps({"retcode": 0, "code": 0, "lyric": "[00:00.00]测试歌词\n[00:05.00]第二行"})
+
+    def fake_get(url, params=None, headers=None, timeout=None, **kw):
+        calls.append(url)
+        if "client_search_cp" in url:
+            return _Resp("", 500)                      # 旧接口：已下线
+        if "musicu.fcg" in url:
+            return _Resp(search_body)
+        if "fcg_query_lyric_new" in url:
+            return _Resp(lyric_body)
+        return _Resp("{}", 404)
+
+    import requests as _requests
+    monkeypatch.setattr(_requests, "get", fake_get)
+    lyrics = blib.get_lyrics_from_qq("周杰伦", "晴天")
+    assert not any("client_search_cp" in u for u in calls), "仍在调用已下线的旧接口: %s" % calls
+    assert any("musicu.fcg" in u for u in calls), "未使用新搜索接口: %s" % calls
+    assert lyrics, "QQ 歌词应能取到"
+    assert lyrics[0].get("text") == "测试歌词", lyrics

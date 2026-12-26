@@ -651,20 +651,22 @@ def get_lyrics_from_qq(artist: str, title: str) -> list:
             query = clean_artist + ' ' + clean_title
         
         resp = _req.get(
-            "https://c.y.qq.com/soso/fcgi-bin/client_search_cp",
-            params={"format": "json", "w": query, "n": 3, "p": 1, "t": 0},
-            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Referer": "https://y.qq.com/portal/player.html"},
+            # 2026-12-26：旧接口 soso/fcgi-bin/client_search_cp 已下线（HTTP 500），改用当前 web 端的搜索接口
+            "https://u.y.qq.com/cgi-bin/musicu.fcg",
+            params={"data": json.dumps({
+                "req": {"module": "music.search.SearchCgiService", "method": "DoSearchForQQMusicMobile",
+                        "param": {"query": query, "num_per_page": 3, "page_num": 1, "search_type": 0}}
+            }, ensure_ascii=False)},
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Referer": "https://y.qq.com/"},
             timeout=10
         )
-        text = resp.text
-        if text.startswith('callback'):
-            text = text[text.find('(')+1:text.rfind(')')]
-        data = json.loads(text)
-        songs = data.get("data", {}).get("song", {}).get("list", [])
+        data = resp.json()
+        # item_song 本身是歌曲列表（不是 {"list": [...]}）
+        songs = (((data.get("req") or {}).get("data") or {}).get("body") or {}).get("item_song") or []
         if not songs:
             return []
 
-        songmid = songs[0].get("songmid")
+        songmid = songs[0].get("mid")
         if not songmid:
             return []
 
