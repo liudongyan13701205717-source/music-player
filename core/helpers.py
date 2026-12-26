@@ -1,5 +1,6 @@
 """核心工具库：封面补充、可播放性过滤、内存缓存、图片代理辅助、连接池复用（无Flask依赖）"""
 import os
+import re
 import time
 import copy
 import logging
@@ -150,6 +151,88 @@ def _song_ref(song):
             pid = str(song.get("_bvid") or "").replace("bilibili_", "", 1)
         if pid:
             return pname, pid, "%s_%s" % (pname, pid)
+    return None
+
+
+def _norm_song_key(song):
+    """标题+歌手归一化（去括号内容、去 -· 两侧空白、小写、压空白）。与 aggregator 的去重键保持一致。"""
+    def norm(s):
+        s = (s or "").lower()
+        s = re.sub(r"[\(\（\[【][^\)\）\]】]*[\)\）\]】]", "", s)
+        s = re.sub(r"\s*[-·]\s*", "", s)
+        s = re.sub(r"\s+", "", s)
+        return s.strip()
+    return norm(song.get("title")), norm(song.get("artist"))
+
+
+def _find_alternative(song):
+    """这首歌在其音源播不了时，在别的启用的音源里找同一首歌。找到返回备选歌曲 dict，否则 None。
+
+    顺序：
+      1. song.alt_sources —— 搜索合并时记录在同一行上的其他来源（最准，是同一首歌）
+      2. 否则按 标题+歌手 在其他启用音源里搜索，要求标题与歌手都归一化相等
+         （网易云把翻唱排在前面、B 站搜索会返回跑题结果，所以不能只看第一条）
+    只回退一层：备选自身的 alt_sources 不展开。原音源与关闭的音源不参与。
+    """
+    from sources import get_provider, get_providers
+    ref = _song_ref(song)
+    if not ref:
+        return None
+    origin = ref[0]
+
+    # 1) alt_sources
+    for alt_id in song.get("alt_sources") or []:
+        alt_id = str(alt_id)
+        alt_ref = _song_ref({"id": alt_id})
+        if not alt_ref:
+            continue
+        pname, pid, _ = alt_ref
+        if pname == origin:
+            continue
+        p = get_provider(pname)
+        if p is None or not p.enabled:
+            continue
+        try:
+            if p.resolve_audio(pid):
+                return {"id": "%s_%s" % (pname, pid), "platform": pname, "source_name": pname,
+                        "title": song.get("title", ""), "artist": song.get("artist", ""),
+                        "album": song.get("album", ""), "duration": song.get("duration", 0),
+                        "cover_url": song.get("cover_url", "")}
+        except Exception:  # noqa: BLE001
+            continue
+
+    # 2) 按标题+歌手搜索
+    title, artist = _norm_song_key(song)
+    if not title or not artist:
+        return None
+    query = "%s %s" % (song.get("title", ""), song.get("artist", ""))
+    for p in get_providers(enabled_only=True):
+        if p.name == origin:
+            continue
+        try:
+            hits = p.search(query, 10) or []
+        except Exception:  # noqa: BLE001
+            continue
+        for hit in hits:
+            # 视频平台（如 B 站）的 artist 字段是 UP 主名而非歌手，歌名与歌手名都混在标题里，
+            # 所以不能要求相等；判"同一首歌"的标准是：歌名与歌手名都出现在 标题+artist 里。
+            # 这样伴奏（只有歌名）、同歌手别的歌（只有歌手）、翻唱（有歌名无原歌手）都会被排除。
+            hay_title, hay_artist = _norm_song_key(hit)
+            if title not in hay_title:
+                continue
+            if artist not in hay_artist and artist not in hay_title:
+                continue
+            pid = p.strip_prefix(hit.get("id", ""))
+            try:
+                if p.resolve_audio(pid):
+                    out = dict(hit)
+                    out.pop("alt_sources", None)                   # 不展开第二层
+                    out["id"] = "%s_%s" % (p.name, pid)
+                    out["platform"] = out["source_name"] = p.name
+                    return out
+            except Exception:  # noqa: BLE001
+                continue
+        # 这首歌在该源没有可播的匹配，继续下一个源
     return None
 
 

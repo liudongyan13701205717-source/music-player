@@ -1,4 +1,5 @@
 """播放器端点 + 音频流代理"""
+import os
 import time
 
 from flask import Blueprint, jsonify, request, Response
@@ -67,7 +68,7 @@ def api_get_play_url():
         return jsonify({"url": play_url})
 
     from sources import get_provider
-    from core.helpers import _song_ref, _cache_get_playable
+    from core.helpers import _song_ref, _cache_get_playable, _find_alternative
     try:
         ref = _song_ref(song)
         if not ref:
@@ -78,27 +79,54 @@ def api_get_play_url():
             return jsonify({"error": "不支持的平台"}), 400
         if pname == "bilibili" and not pid:
             return jsonify({"error": "缺少B站视频ID"}), 400
+
+        unplayable = False
         # 预检缓存命中"不可播" → 直接告知，不再解析
         cache_key = pid if pname == "bilibili" else full_id
         cached_ok = _cache_get_playable(cache_key)
         if cached_ok is False:
-            return jsonify({"error": "这首歌已下架或暂时无法播放，已自动过滤"}), 404
+            unplayable = True
         # 缓存未命中（启动初期、回退/歌单里未经搜索预检的歌）：主动解析一次，
         # 让不可播的歌在这里就得到明确错误，而不是等 <audio> 去请求流时才 404
-        if cached_ok is None:
+        elif cached_ok is None:
             from core.helpers import _is_song_playable
             if not _is_song_playable(song):
+                unplayable = True
+
+        stream_url = None
+        fallback = None
+        if unplayable:
+            # 回退：在别的启用的音源里找同一首歌（可用 MUSIC_SOURCE_FALLBACK=0 关闭）
+            if os.environ.get("MUSIC_SOURCE_FALLBACK", "") != "0":
+                try:
+                    fallback = _find_alternative(song)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Fallback failed for %s: %s", full_id, e)
+                    fallback = None
+            if fallback:
+                fb_ref = _song_ref(fallback)
+                fb_provider = get_provider(fb_ref[0]) if fb_ref else None
+                stream_url = fb_provider.get_stream_url(fb_ref[1]) if fb_provider else None
+            if not stream_url:
+                return jsonify({"error": "这首歌已下架或暂时无法播放，已自动过滤"}), 404
+        else:
+            stream_url = provider.get_stream_url(pid)
+            if not stream_url:
                 return jsonify({"error": "这首歌已下架或暂时无法播放"}), 404
-        stream_url = provider.get_stream_url(pid)
-        if not stream_url:
-            return jsonify({"error": "这首歌已下架或暂时无法播放"}), 404
-        # 记录播放统计
+
+        # 记录播放统计：回退时记实际播放的那一条
         try:
             from core.database import record_play
-            record_play(song.get("id", ""), song.get("title", ""), song.get("artist", ""), song.get("cover_url", ""), user_id=user_id, duration=song.get("duration", 0))
+            played = fallback if fallback else song
+            record_play(played.get("id", ""), played.get("title", ""), played.get("artist", ""), played.get("cover_url", ""), user_id=user_id, duration=played.get("duration", 0))
         except:
             pass
-        return jsonify({"url": stream_url})
+        resp = {"url": stream_url}
+        if fallback:
+            resp["fallback"] = True
+            resp["fallback_from"] = pname
+            resp["song"] = fallback
+        return jsonify(resp)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
