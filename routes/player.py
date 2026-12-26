@@ -55,7 +55,6 @@ def api_get_play_url():
     user_id = _get_user_id_from_request()
     song = data.get("song", {})
 
-    platform = song.get("platform", "")
     play_url = song.get("play_url", "")
 
     if play_url:
@@ -67,94 +66,98 @@ def api_get_play_url():
             pass
         return jsonify({"url": play_url})
 
+    from sources import get_provider
+    from core.helpers import _song_ref, _cache_get_playable
     try:
-        if platform == "bilibili":
-            bvid = song.get("_bvid", "")
-            if bvid.startswith("bilibili_"):
-                bvid = bvid.replace("bilibili_", "", 1)
-            if not bvid and song.get("id", "").startswith("bilibili_"):
-                bvid = song.get("id", "").replace("bilibili_", "", 1)
-            if not bvid:
-                return jsonify({"error": "缺少B站视频ID"}), 400
-            cached_ok = _cache_get_playable(bvid)
-            if cached_ok is False:
-                return jsonify({"error": "这首歌已下架或暂时无法播放，已自动过滤"}), 404
-            # 记录播放统计
-            try:
-                from core.database import record_play
-                record_play(song.get("id", ""), song.get("title", ""), song.get("artist", ""), song.get("cover_url", ""), user_id=user_id, duration=song.get("duration", 0))
-            except:
-                pass
-            return jsonify({"url": f"/api/stream/bilibili?bvid={bvid}"})
-        else:
+        ref = _song_ref(song)
+        if not ref:
             return jsonify({"error": "不支持的平台"}), 400
+        pname, pid, full_id = ref
+        provider = get_provider(pname)
+        if provider is None or not provider.enabled:
+            return jsonify({"error": "不支持的平台"}), 400
+        if pname == "bilibili" and not pid:
+            return jsonify({"error": "缺少B站视频ID"}), 400
+        # 预检缓存命中"不可播" → 直接告知，不再解析
+        cache_key = pid if pname == "bilibili" else full_id
+        cached_ok = _cache_get_playable(cache_key)
+        if cached_ok is False:
+            return jsonify({"error": "这首歌已下架或暂时无法播放，已自动过滤"}), 404
+        # 缓存未命中（启动初期、回退/歌单里未经搜索预检的歌）：主动解析一次，
+        # 让不可播的歌在这里就得到明确错误，而不是等 <audio> 去请求流时才 404
+        if cached_ok is None:
+            from core.helpers import _is_song_playable
+            if not _is_song_playable(song):
+                return jsonify({"error": "这首歌已下架或暂时无法播放"}), 404
+        stream_url = provider.get_stream_url(pid)
+        if not stream_url:
+            return jsonify({"error": "这首歌已下架或暂时无法播放"}), 404
+        # 记录播放统计
+        try:
+            from core.database import record_play
+            record_play(song.get("id", ""), song.get("title", ""), song.get("artist", ""), song.get("cover_url", ""), user_id=user_id, duration=song.get("duration", 0))
+        except:
+            pass
+        return jsonify({"url": stream_url})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
-@bp.route("/api/stream/bilibili")
-def api_stream_bilibili():
-    """代理B站音频流——连接池复用+Range全支持+URL缓存"""
-    bvid = request.args.get("bvid", "")
-    if not bvid:
-        return "Missing bvid", 400
+def _proxy_stream(provider, song_id):
+    """通用音频流代理：解析上游地址（带 60s 缓存）→ 转发 Range → 回传音频。
+    provider 解析失败返回 404，上游错误返回 502。"""
+    if not song_id:
+        return "Missing id", 400
+    from sources import get_provider
 
-    from sources.bilibili import _base_headers as _bh, _random_ua
-
-    # URL缓存：60秒内同一bvid不走API解析
+    cache_key = song_id if provider.name == "bilibili" else provider.full_id(song_id)
     url = None
-    cache_entry = _audio_url_cache.get(bvid)
+    cache_entry = _audio_url_cache.get(cache_key)
     if cache_entry:
         cached_url, expire = cache_entry
         if time.time() < expire:
             url = cached_url
     if not url:
-        from sources.bilibili import get_bilibili_audio
-        url = get_bilibili_audio(bvid)
+        try:
+            url = provider.resolve_audio(song_id)
+        except Exception:
+            url = None
         if url:
-            _audio_url_cache[bvid] = (url, time.time() + _AUDIO_URL_CACHE_TTL)
+            _audio_url_cache[cache_key] = (url, time.time() + _AUDIO_URL_CACHE_TTL)
             if len(_audio_url_cache) > _AUDIO_URL_CACHE_MAX:
                 _audio_url_cache.clear()
         if not url:
-            _mark_song_unplayable(bvid, "播放解析失败")
+            _mark_song_unplayable(cache_key, "播放解析失败")
             return "Cannot get audio URL", 404
 
-    # 反检测请求头（每次换UA）
-    req_headers = _bh()
-    req_headers.update({
-        "Accept": "*/*",
-        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-        "Accept-Encoding": "identity",  # 不压缩，减少解压开销
-        "Sec-Fetch-Dest": "audio",
-        "Sec-Fetch-Mode": "no-cors",
-        "Sec-Fetch-Site": "cross-site",
-        "DNT": "1",
-        "Connection": "keep-alive",
-    })
+    # 反检测请求头（provider 提供基础头，每次换 UA 由 provider 自己处理）
+    req_headers = {"Accept": "*/*", "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8", "Accept-Encoding": "identity",
+                   "Connection": "keep-alive"}
+    req_headers.update(provider.proxy_headers() or {})
 
-    # Range请求（支持拖动进度条）
     range_header = request.headers.get("Range", "")
     if range_header:
         req_headers["Range"] = range_header
 
-    # 使用连接池Session，复用TCP
     session = _get_stream_session()
     try:
         resp = session.get(url, headers=req_headers, stream=True, timeout=25)
     except Exception:
-        # URL可能过期，清除缓存重试一次
-        _audio_url_cache.pop(bvid, None)
-        from sources.bilibili import get_bilibili_audio
-        url = get_bilibili_audio(bvid)
+        # URL 可能过期，清除缓存重试一次
+        _audio_url_cache.pop(cache_key, None)
+        try:
+            url = provider.resolve_audio(song_id)
+        except Exception:
+            url = None
         if not url:
-            _mark_song_unplayable(bvid, "播放解析失败")
+            _mark_song_unplayable(cache_key, "播放解析失败")
             return "Cannot get audio URL", 404
-        _audio_url_cache[bvid] = (url, time.time() + _AUDIO_URL_CACHE_TTL)
+        _audio_url_cache[cache_key] = (url, time.time() + _AUDIO_URL_CACHE_TTL)
         resp = session.get(url, headers=req_headers, stream=True, timeout=25)
 
     if resp.status_code not in (200, 206):
         if resp.status_code in (403, 404, 410):
-            _mark_song_unplayable(bvid, f"上游不可播放 {resp.status_code}")
+            _mark_song_unplayable(cache_key, f"上游不可播放 {resp.status_code}")
         return f"Upstream error: {resp.status_code}", 502
 
     resp_headers = {
@@ -173,6 +176,26 @@ def api_stream_bilibili():
         content_type=resp_headers.pop("Content-Type", "audio/mp4"),
         headers=resp_headers
     )
+
+
+@bp.route("/api/stream/bilibili")
+def api_stream_bilibili():
+    """B 站音频流（旧路径，前端与 PWA Service Worker 仍在引用——保留）"""
+    from sources import get_provider
+    provider = get_provider("bilibili")
+    if provider is None:
+        return "Source unavailable", 404
+    return _proxy_stream(provider, request.args.get("bvid", ""))
+
+
+@bp.route("/api/stream/<provider_name>")
+def api_stream_provider(provider_name):
+    """通用音频流：/api/stream/<provider>?id=<平台内ID>。按注册表分发。"""
+    from sources import get_provider
+    provider = get_provider(provider_name)
+    if provider is None or not provider.enabled:
+        return "Unknown source", 404
+    return _proxy_stream(provider, request.args.get("id", ""))
 
 
 @bp.route("/api/stream/paojiao")

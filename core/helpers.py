@@ -124,22 +124,59 @@ def _mark_song_unplayable(bvid, reason="不可播放或已下架"):
         _cache_set_playable(bvid, False, reason)
         log.info("Playable Filter: mark bad %s: %s", bvid, reason)
 
+def _song_ref(song):
+    """把歌曲对象解析为 (provider_name, 平台内ID, 完整id)；无法识别返回 None。
+
+    识别顺序：
+      1. song.id 形如 ``<provider>_<id>`` 且该 provider 已注册
+      2. 否则用 song.platform 作 provider、song.id 作平台内ID（兼容不带前缀的旧数据）
+    B 站结果另带 ``_bvid``，与 _normalize_bvid 的优先级一致。
+    """
+    song = song or {}
+    from sources import get_provider
+
+    raw = str(song.get("id") or "").strip()
+    if "_" in raw:
+        pname, pid = raw.split("_", 1)
+        if pname and pid and get_provider(pname) is not None:
+            if pname == "bilibili":
+                pid = str(song.get("_bvid") or pid).replace("bilibili_", "", 1)
+            return pname, pid, "%s_%s" % (pname, pid)
+    pname = str(song.get("platform") or "").strip()
+    p = get_provider(pname) if pname else None
+    if p is not None:
+        pid = p.strip_prefix(raw)
+        if not pid and pname == "bilibili":
+            pid = str(song.get("_bvid") or "").replace("bilibili_", "", 1)
+        if pid:
+            return pname, pid, "%s_%s" % (pname, pid)
+    return None
+
+
 def _is_song_playable(song):
-    """检查B站歌曲是否仍可解析音频；下架/失效/无音频则过滤。"""
-    bvid = _normalize_bvid(song)
-    if not bvid:
+    """检查歌曲是否仍可解析音频；按平台分发给对应 provider。下架/失效/无音频则过滤。
+
+    缓存键：B 站用 bvid（不带前缀，与历史缓存一致）；其他音源用完整 id。
+    """
+    ref = _song_ref(song)
+    if not ref:
         return False
-    cached = _cache_get_playable(bvid)
+    pname, pid, full_id = ref
+    from sources import get_provider
+    provider = get_provider(pname)
+    if provider is None or not provider.enabled:
+        return False
+    cache_key = pid if pname == "bilibili" else full_id
+    cached = _cache_get_playable(cache_key)
     if cached is not None:
         return cached
     try:
-        from sources.bilibili import get_bilibili_audio
-        ok = bool(get_bilibili_audio(bvid))
-        _cache_set_playable(bvid, ok, "ok" if ok else "无法解析音频")
+        ok = bool(provider.resolve_audio(pid))
+        _cache_set_playable(cache_key, ok, "ok" if ok else "无法解析音频")
         return ok
     except Exception as e:
-        log.warning("Playable Filter: %s failed: %s", bvid, e)
-        _cache_set_playable(bvid, False, str(e))
+        log.warning("Playable Filter: %s failed: %s", cache_key, e)
+        _cache_set_playable(cache_key, False, str(e))
         return False
 
 def _filter_playable_songs(songs, target_limit=20, max_workers=6):
