@@ -183,8 +183,15 @@ def api_my_music():
         sid = r["song_id"]
         s = {"id": sid, "title": r["title"] or "", "artist": r["artist"] or "",
              "cover_url": r["cover_url"] or "", "plays": r["plays"],
-             "platform": "bilibili", "_bvid": sid.replace("bilibili_", "", 1),
              "favorited": False}
+        # 平台由 song_id 前缀决定；只有 B 站行才有 _bvid（其他平台的行在前端
+        # 用完整 id 播放，_song_ref 按前缀分发。回退播放会把 netease_N 记进
+        # play_stats，硬编码 platform=bilibili 会让收藏/歌单拼出 bilibili_netease_N）
+        if sid.startswith("bilibili_"):
+            s["platform"] = "bilibili"
+            s["_bvid"] = sid[len("bilibili_"):]
+        else:
+            s["platform"] = sid.split("_", 1)[0] if "_" in sid else "bilibili"
         if include_rank:
             s["rank"] = rank
         if "last_played" in r.keys():

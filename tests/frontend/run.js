@@ -598,12 +598,37 @@ async function testSourceToggles() {
 }
 
 // =====================================================================
+// 8. 下载按钮平台可见性（审查 Important #1：非 B 站歌曲不显示下载按钮）
+// =====================================================================
+async function testDownloadButtonVisibility() {
+  group('downloads 非B站歌隐藏下载按钮');
+  const r = await runAsync('dl-vis', `(() => {
+    renderSongs([
+      { id: 'netease_1', platform: 'netease', title: '网歌', artist: '网歌手', duration: 200, cover_url: '' },
+      { id: 'bilibili_BV1y', _bvid: 'BV1y', platform: 'bilibili', title: 'B歌', artist: 'UP主', duration: 200, cover_url: '' },
+      { id: 'BVnoPrefix', title: '旧B歌', artist: 'UP主', duration: 200, cover_url: '' },
+    ]);
+    const cards = [...document.querySelectorAll('#songList .song-card')];
+    return cards.map(c => ({
+      mp3: !!([...c.querySelectorAll('.action-btn')].find(b => b.textContent.trim() === 'MP3')),
+      mp4: !!([...c.querySelectorAll('.action-btn')].find(b => b.textContent.trim() === 'MP4')),
+    }));
+  })()`);
+  if (!healthy(r) || !r.result) return;
+  const [ne, bi, legacy] = r.result;
+  want(ne && !ne.mp3 && !ne.mp4, '网易云歌不显示 MP3/MP4 按钮', ne);
+  want(bi && bi.mp3 && bi.mp4, 'B站歌保留 MP3/MP4 按钮', bi);
+  want(legacy && legacy.mp3 && legacy.mp4, '无平台前缀的旧 B 站歌保留按钮', legacy);
+}
+
+// =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, views: testViews, schedule: testSchedule,
                 'b6-media': testMediaKeys, 'b6-ab': testABLoop, 'b6-gain': testGainAndViz, 'b6-fade': testFade,
                 downloads: testDownloadRecords, 'dl-quality': testDownloadQuality, 'b6-stress': testFadeStress,
-                'src-badge': testSourceBadge, 'src-fallback': testFallbackNotice, 'src-toggle': testSourceToggles };
+                'src-badge': testSourceBadge, 'src-fallback': testFallbackNotice, 'src-toggle': testSourceToggles,
+                'dl-vis': testDownloadButtonVisibility };
 const selected = Object.keys(tests).filter(k => !ONLY || k.includes(ONLY));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLY); process.exit(2); }
 

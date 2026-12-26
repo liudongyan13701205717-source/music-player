@@ -285,3 +285,50 @@ def _stub_upstream_session_only(monkeypatch):
     for mod in (rp, H):
         monkeypatch.setattr(mod, "_get_stream_session", lambda: _Sess(), raising=False)
     H._audio_url_cache.clear()
+
+
+class TestStatsDerivedRowsKeepPlatform:
+    """统计来源的视图（/api/my/music）必须保留歌曲的真实平台（审查 Important #2）。
+    回退播放会把 netease_9 记进 play_stats；旧实现硬编码 platform=bilibili 且
+    _bvid=netease_9，前端收藏/加歌单时会拼出 bilibili_netease_9（永久不可播）。"""
+
+    def test_netease_row_in_my_music_keeps_platform(self, client):
+        dev = {"X-Device-Id": "statsrow-device-0001"}
+        r = client.post("/api/player/url", headers=dev, json={
+            "song": {"id": "netease_9", "title": "夜曲", "artist": "周杰伦", "duration": 226,
+                      "play_url": "/api/stream/netease?id=9"},
+        })
+        assert r.status_code == 200, r.get_json()
+        r = client.get("/api/my/music?limit=10", headers=dev)
+        assert r.status_code == 200, r.get_json()
+        rows = (r.get_json() or {}).get("top") or []
+        hit = next((s for s in rows if s.get("id") == "netease_9"), None)
+        assert hit is not None, rows
+        assert hit["platform"] == "netease", hit
+        assert not hit.get("_bvid"), hit          # netease 行没有 _bvid
+        # bilibili 行不受影响
+        r = client.post("/api/player/url", headers=dev, json={
+            "song": {"id": "bilibili_BV1xx", "title": "B歌", "artist": "UP", "duration": 100,
+                      "play_url": "/api/stream/bilibili?bvid=BV1xx"},
+        })
+        assert r.status_code == 200
+        rows = (client.get("/api/my/music?limit=10", headers=dev).get_json() or {}).get("top") or []
+        bi = next((s for s in rows if s.get("id") == "bilibili_BV1xx"), None)
+        assert bi is not None, rows
+        assert bi["platform"] == "bilibili" and bi["_bvid"] == "BV1xx", bi
+
+
+class TestLegacyStreamRespectsEnabled:
+    """审查 Minor #3：旧路径 /api/stream/bilibili 与通用路径一样遵守音源开关"""
+
+    def test_legacy_bilibili_stream_404_when_disabled(self, client, monkeypatch):
+        from sources import get_provider
+        p = get_provider("bilibili")
+        # enabled 时 _proxy_stream 走到解析失败分支（无网，get_stream_url 打桩）
+        monkeypatch.setattr(p, "get_stream_url", lambda pid: None, raising=False)
+        monkeypatch.setattr(p, "resolve_audio", lambda pid: None, raising=False)
+        assert client.get("/api/stream/bilibili?bvid=BV1x").get_data(as_text=True) != "Source unavailable"
+        monkeypatch.setattr(p, "enabled", False)
+        r = client.get("/api/stream/bilibili?bvid=BV1x")
+        assert r.status_code == 404
+        assert r.get_data(as_text=True) == "Source unavailable"

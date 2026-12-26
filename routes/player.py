@@ -211,7 +211,7 @@ def api_stream_bilibili():
     """B 站音频流（旧路径，前端与 PWA Service Worker 仍在引用——保留）"""
     from sources import get_provider
     provider = get_provider("bilibili")
-    if provider is None:
+    if provider is None or not provider.enabled:
         return "Source unavailable", 404
     return _proxy_stream(provider, request.args.get("bvid", ""))
 

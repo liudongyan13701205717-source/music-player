@@ -469,7 +469,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
           playSong(song);
         };
         actions.appendChild(playBtn);
-        if (_downloadsEnabled) {
+        // 下载仅支持 B 站源：非 B 站歌不显示按钮（点击只会得到误导性的失败提示）
+        if (_downloadsEnabled && (!song.platform || song.platform === 'bilibili')) {
           const dlMP3Btn = document.createElement('button');
           dlMP3Btn.className = 'action-btn';
           dlMP3Btn.textContent = 'MP3';
@@ -574,6 +575,12 @@ window.__APP_VERSION = "20260606-commercial-polish";
         var _fbNote = '';
         if (data.fallback && data.song) {
           song = Object.assign({}, song, data.song);   // 之后的高亮/队列都用实际播放的那条
+          // 归一 _bvid：B站→其他平台时清掉旧 _bvid（否则队列条目重播仍指向已不可播的原歌，每次都重新回退）
+          if (song.platform === 'bilibili') {
+            song._bvid = String(song._bvid || song.id || '').replace(/^bilibili_/, '') || song._bvid;
+          } else {
+            delete song._bvid;
+          }
           _fbNote = '（原音源无法播放，已切换到' + sourceDisplayName(data.song.platform) + '）';
         }
         var songId = song._bvid || song.id || '';
@@ -1574,13 +1581,13 @@ window.__APP_VERSION = "20260606-commercial-polish";
     
     function downloadSelected() {
         if (state.multiSelectSongs.length === 0) { showToast('请先选择歌曲'); return; }
-        showToast('开始下载已选' + state.multiSelectSongs.length + ' 首');
-        state.multiSelectSongs.forEach(function(song, index) {
-            setTimeout(function() {
-                var platform = song.platform || 'bilibili';
-                var type = platform === 'bilibili' ? 'mp4' : 'mp3';
-                downloadSong(song, type);
-            }, index * 1500);
+        // 下载仅支持 B 站源：过滤掉其他平台的歌，避免注定失败的请求
+        var dl = state.multiSelectSongs.filter(function(s) { return !s.platform || s.platform === 'bilibili'; });
+        if (dl.length === 0) { showToast('所选歌曲均不支持下载（仅B站源可下载）'); return; }
+        if (dl.length < state.multiSelectSongs.length) showToast('已跳过' + (state.multiSelectSongs.length - dl.length) + '首不支持下载的歌');
+        showToast('开始下载已选' + dl.length + ' 首');
+        dl.forEach(function(song, index) {
+            setTimeout(function() { downloadSong(song, 'mp4'); }, index * 1500);
         });
         toggleMultiSelect();
     }
