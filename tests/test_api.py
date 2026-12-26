@@ -25,14 +25,6 @@ def test_search_short_query():
     r = requests.get(f"{BASE_URL}/api/search?q=test")
     assert r.status_code in (200, 403)  # 403 if no VIP/quota
 
-def test_charts():
-    r = requests.get(f"{BASE_URL}/api/charts?limit=5")
-    assert r.status_code in (200, 403)
-
-def test_admin_api_no_token():
-    r = requests.get(f"{BASE_URL}/api/admin/stats")
-    assert r.status_code == 401
-
 def test_rate_limit():
     for i in range(5):
         requests.get(f"{BASE_URL}/api/search?q=test")

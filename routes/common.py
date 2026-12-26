@@ -1,15 +1,11 @@
-"""Flask共享状态：安全钩子、全局限流、管理员认证、设备ID身份解析（供各路由模块使用）"""
+"""Flask共享状态：安全钩子、全局限流、设备ID身份解析（供各路由模块使用）"""
 import os
 import re
 import time
 import logging
-import secrets
-import bcrypt
 from collections import defaultdict
 
 from flask import jsonify, request
-
-from core.database import validate_session
 
 log = logging.getLogger("routes.common")
 
@@ -85,44 +81,6 @@ def _check_rate_limit():
     if len(bucket) >= _RATE_LIMIT_MAX:
         return jsonify({"error": "请求过于频繁，请稍后再试"}), 429
     bucket.append(now)
-    return None
-
-_ADMIN_RATE = defaultdict(list)
-
-def _check_admin_rate():
-    """管理员接口速率限制（更严格）"""
-    ip = request.remote_addr or "127.0.0.1"
-    now = time.time()
-    bucket = _ADMIN_RATE[ip]
-    bucket[:] = [t for t in bucket if now - t < 300]  # 5分钟窗口
-    if len(bucket) >= 20:
-        return jsonify({"error": "管理员操作过于频繁", "success": False}), 429
-    bucket.append(now)
-    return None
-
-
-# ── 管理员认证 ──
-# 管理密码哈希只从环境变量读取（公开仓库不内置任何凭据）；
-# 未配置时生成随机哈希并告警 = 管理员登录禁用，服务正常启动
-ADMIN_PASSWORD_HASH = os.environ.get("MUSIC_ADMIN_PASSWORD_HASH", "")
-if not ADMIN_PASSWORD_HASH:
-    ADMIN_PASSWORD_HASH = bcrypt.hashpw(secrets.token_urlsafe(32).encode(), bcrypt.gensalt()).decode()
-    log.warning("MUSIC_ADMIN_PASSWORD_HASH 未配置，管理员登录已禁用")
-_ADMIN_AUTH_RATE = {}  # IP -> (last_attempt_time, count)
-
-def _check_admin():
-    """检查管理员会话token（仅Header传递，禁止query/body泄露）"""
-    rate_err = _check_admin_rate()
-    if rate_err:
-        return rate_err
-    token = request.headers.get("X-Admin-Token", "")
-    if not token:
-        return jsonify({"error": "缺少管理员认证", "success": False}), 401
-    uid = validate_session(token)
-    if uid != -1:
-        log.warning("Admin session INVALID from %s", request.remote_addr)
-        return jsonify({"error": "管理员认证失败", "success": False}), 403
-    log.info("%s %s from %s", request.method, request.path, request.remote_addr)
     return None
 
 

@@ -7,8 +7,6 @@ import os
 import tempfile
 
 # === 必须在导入 app / sources 之前设置测试环境变量（与 test_core_flow.py 一致）===
-_test_dir = tempfile.mkdtemp(prefix="music_sources_test_")
-os.environ.setdefault("MUSIC_DB_PATH", os.path.join(_test_dir, "test.db"))
 os.environ.setdefault("MUSIC_ADMIN_PASSWORD_HASH", "$2b$04$abcdefghijklmnopqrstuvabcdefghijklmnopqrstuvwxyz012345")
 
 import pytest  # noqa: E402

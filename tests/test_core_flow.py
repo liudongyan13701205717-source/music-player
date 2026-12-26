@@ -5,17 +5,10 @@
 """
 import os
 import io
-import tempfile
 import shutil
 import uuid
-import bcrypt
 
 # === 必须在导入 app 之前设置测试环境变量 ===
-_test_dir = tempfile.mkdtemp(prefix="music_test_")
-os.environ["MUSIC_DB_PATH"] = os.path.join(_test_dir, "test.db")
-os.environ["MUSIC_ADMIN_PASSWORD_HASH"] = bcrypt.hashpw(
-    b"testpass", bcrypt.gensalt(rounds=4)
-).decode("utf-8")
 
 from app import app  # noqa: E402
 
@@ -31,41 +24,13 @@ def client():
 @pytest.fixture(autouse=True, scope="session")
 def _cleanup_test_dir():
     yield
-    shutil.rmtree(_test_dir, ignore_errors=True)
-
-
-@pytest.fixture(scope="session")
-def admin_token():
-    c = app.test_client()
-    r = c.post("/api/admin/auth", json={"password": "testpass"})
-    assert r.status_code == 200, r.get_json()
-    return r.get_json()["token"]
+    # 共享测试库目录来自 conftest.py 设置的环境变量
+    shutil.rmtree(os.path.dirname(os.environ["MUSIC_DB_PATH"]), ignore_errors=True)
 
 
 def test_vip_endpoint_removed(client):
     r = client.get("/api/vip/status")
     assert r.status_code == 404
-
-
-# ===== 管理端 =====
-def test_admin_requires_token(client):
-    r = client.get("/api/admin/stats")
-    assert r.status_code == 401
-    r = client.get("/api/admin/search-health")
-    assert r.status_code == 401
-
-
-def test_admin_stats_and_search_health(client, admin_token):
-    headers = {"X-Admin-Token": admin_token}
-    r = client.get("/api/admin/stats", headers=headers)
-    assert r.status_code == 200
-    assert "today_plays" in r.get_json()
-    r = client.get("/api/admin/search-health", headers=headers)
-    assert r.status_code == 200
-    data = r.get_json()
-    for key in ("total", "ok", "failed", "failure_rate", "fail_reasons"):
-        assert key in data
-    assert isinstance(data["failure_rate"], (int, float))
 
 
 # ===== 收藏链路（设备ID分桶） =====
@@ -168,7 +133,7 @@ def test_get_db_creates_parent_dirs(monkeypatch):
     """DB路径的多级父目录不存在时，get_db 自动创建（桌面版首次运行场景）"""
     import importlib
     import core.database as cd
-    nested = os.path.join(_test_dir, "deep", "nested", "favorites.db")
+    nested = os.path.join(os.path.dirname(os.environ["MUSIC_DB_PATH"]), "deep", "nested", "favorites.db")
     monkeypatch.setenv("MUSIC_DB_PATH", nested)
     importlib.reload(cd)
     try:
@@ -223,7 +188,7 @@ def test_my_music_top_and_recent(client):
 def test_mirror_syncs_changed_and_extras():
     """镜像规则：普通文件覆盖更新+清理多余；用户上传目录(icons/downloads)只补不覆盖"""
     import shutil as _sh
-    root = os.path.join(_test_dir, "mirror")
+    root = os.path.join(os.path.dirname(os.environ["MUSIC_DB_PATH"]), "mirror")
     src = os.path.join(root, "src")            # 母本根（内含 static/）
     dst = os.path.join(root, "dst")            # 可写 static 目录
     _sh.rmtree(root, ignore_errors=True)
@@ -263,8 +228,8 @@ def test_index_html_scripts_exist():
         assert os.path.exists(path), f"引用的静态文件不存在: {src}"
 
 
-def test_admin_users_endpoint_removed(client, admin_token):
-    r = client.get("/api/admin/users", headers={"X-Admin-Token": admin_token})
+def test_admin_users_endpoint_removed(client):
+    r = client.get("/api/admin/users")
     assert r.status_code == 404
 
 
@@ -362,8 +327,13 @@ def test_old_db_with_users_table_opens(tmp_path, monkeypatch):
     conn.commit(); conn.close()
     monkeypatch.setattr(database, "DB_PATH", old_db)
     database.init_db()  # 不抛异常即可
-    stats = database.get_stats()  # 不再查 users 表
-    assert "total_users" in stats
+    # 旧 users/sessions 表虽已不在建表语句里，但 favorites 等业务表仍可用
+    conn = database.get_db()
+    try:
+        n = conn.execute("SELECT COUNT(*) FROM favorites").fetchone()[0]
+        assert n >= 0
+    finally:
+        conn.close()
 
 
 def test_default_bucket_count_and_claim(client):
@@ -406,12 +376,12 @@ def test_user_auth_endpoints_gone(client):
         assert r.status_code == 404, path  # 用户管理端点已删除（Task 4）
 
 
-def test_admin_endpoints_survive(client):
-    """管理员认证三端点保留：无令牌 401，错误密码 401"""
+def test_admin_endpoints_removed(client):
+    """管理后台已整体删除：认证端点一并 404"""
     r = client.post("/api/admin/auth", json={"password": "wrong"})
-    assert r.status_code == 401
+    assert r.status_code == 404
     r = client.get("/api/admin/check")
-    assert r.status_code in (401, 403)
+    assert r.status_code == 404
 
 
 # ===== 登录墙已拆除（Task 5） =====

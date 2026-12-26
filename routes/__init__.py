@@ -33,17 +33,15 @@ def create_app():
 
     # 注册蓝图（保持原端点路径不变）
     from routes.main import bp as bp_main
-    from routes.auth import bp as bp_auth
     from routes.search import bp as bp_search
     from routes.player import bp as bp_player
     from routes.favorites import bp as bp_favorites
-    from routes.admin import bp as bp_admin
     from routes.downloads import bp as bp_downloads
     from routes.playlists import bp as bp_playlists
     from routes.lyrics import bp as bp_lyrics
     from routes.my import bp as bp_my
     from routes.sources import bp as bp_sources, load_source_settings
-    for bp in (bp_main, bp_auth, bp_search, bp_player, bp_favorites, bp_admin, bp_downloads, bp_playlists, bp_lyrics, bp_my, bp_sources):
+    for bp in (bp_main, bp_search, bp_player, bp_favorites, bp_downloads, bp_playlists, bp_lyrics, bp_my, bp_sources):
         app.register_blueprint(bp)
 
     # ── 恢复音源开关（用户关闭的音源重启后仍关闭） ──

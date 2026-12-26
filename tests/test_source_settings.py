@@ -5,11 +5,7 @@ POST /api/sources/<name>/toggle   → 翻转启用状态并持久化；至少保
 运行：pytest tests/test_source_settings.py -v
 """
 import os
-import tempfile
 
-_test_dir = tempfile.mkdtemp(prefix="music_srcset_test_")
-os.environ.setdefault("MUSIC_DB_PATH", os.path.join(_test_dir, "test.db"))
-os.environ.setdefault("MUSIC_ADMIN_PASSWORD_HASH", "$2b$04$abcdefghijklmnopqrstuvabcdefghijklmnopqrstuvwxyz012345")
 
 import pytest  # noqa: E402
 

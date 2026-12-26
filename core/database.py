@@ -2,8 +2,6 @@ import sqlite3
 import os
 import json
 import datetime
-import secrets
-import bcrypt
 
 from core.paths import db_path as _default_db_path
 
@@ -50,15 +48,8 @@ def init_db():
         UNIQUE(playlist_id, song_id),
         FOREIGN KEY (playlist_id) REFERENCES playlists(id)
     )""")
-    # 管理员会话（user_id=-1）；旧库的 users/login_attempts/verification_codes 表不再创建，
+    # 旧库的 users/sessions/login_attempts/verification_codes 表不再创建，
     # 也不删除旧数据（公开版无用户登录，个人数据按 user_id 字符串分桶）
-    c.execute("""CREATE TABLE IF NOT EXISTS sessions (
-        token TEXT PRIMARY KEY,
-        user_id INTEGER NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        expires_at TIMESTAMP NOT NULL
-    )""")
-    c.execute("CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)")
     # === 歌词AI缓存 ===
     c.execute("""CREATE TABLE IF NOT EXISTS lyrics_cache (
         bvid TEXT PRIMARY KEY,
@@ -178,61 +169,6 @@ def set_setting(key, value):
         conn.close()
 
 
-
-
-def create_session(user_id, expires_hours=168):
-    """创建会话令牌（默认7天）"""
-    conn = get_db()
-    try:
-        token = secrets.token_urlsafe(48)
-        expires = datetime.datetime.now() + datetime.timedelta(hours=expires_hours)
-        conn.execute("INSERT OR REPLACE INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)",
-            (token, user_id, expires.isoformat()))
-        conn.commit()
-        return token
-    finally:
-        conn.close()
-
-def validate_session(token):
-    """验证会话令牌，返回user_id或None"""
-    if not token:
-        return None
-    conn = get_db()
-    try:
-        row = conn.execute(
-            "SELECT user_id, expires_at FROM sessions WHERE token=?",
-            (token,)
-        ).fetchone()
-        if not row:
-            return None
-        expires = datetime.datetime.fromisoformat(row["expires_at"])
-        if datetime.datetime.now() > expires:
-            conn.execute("DELETE FROM sessions WHERE token=?", (token,))
-            conn.commit()
-            return None
-        return row["user_id"]
-    finally:
-        conn.close()
-
-def destroy_session(token):
-    """销毁会话"""
-    conn = get_db()
-    try:
-        conn.execute("DELETE FROM sessions WHERE token=?", (token,))
-        conn.commit()
-    finally:
-        conn.close()
-
-def destroy_all_sessions(user_id):
-    """销毁用户所有会话"""
-    conn = get_db()
-    try:
-        conn.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
-        conn.commit()
-    finally:
-        conn.close()
-
-# === 暴力破解防护 ===
 
 
 def add_favorite(song, user_id="default"):
@@ -376,29 +312,6 @@ def record_play(song_id, title="", artist="", cover_url="", duration=0.0, user_i
         conn.close()
     except:
         pass
-
-def get_stats():
-    conn = get_db()
-    try:
-        total_users = conn.execute("SELECT COUNT(DISTINCT user_id) FROM play_stats").fetchone()[0]
-        total_plays = conn.execute("SELECT COUNT(*) FROM play_stats").fetchone()[0]
-        today_plays = conn.execute("SELECT COUNT(*) FROM play_stats WHERE date(played_at)=date('now')").fetchone()[0]
-        cache_count = conn.execute("SELECT COUNT(*) FROM lyrics_cache").fetchone()[0]
-        unique_songs = conn.execute("SELECT COUNT(DISTINCT song_id) FROM play_stats").fetchone()[0]
-        top_songs = conn.execute("SELECT song_id, title, artist, COUNT(*) as c FROM play_stats GROUP BY song_id ORDER BY c DESC LIMIT 10").fetchall()
-        recent_plays = conn.execute("SELECT song_id, title, artist, MAX(played_at) as t FROM play_stats GROUP BY song_id ORDER BY t DESC LIMIT 10").fetchall()
-        return {
-            "total_users": total_users,
-            "total_plays": total_plays,
-            "today_plays": today_plays,
-            "cache_count": cache_count,
-            "unique_songs": unique_songs,
-            "top_songs": [dict(r) for r in top_songs],
-            "recent_plays": [dict(r) for r in recent_plays]
-        }
-    finally:
-        conn.close()
-
 
 def get_daily_recommendations(user_id=None, limit=20):
     """每日推荐：基于用户听歌偏好推荐相似歌曲（不是返回常听/收藏的歌本身）"""

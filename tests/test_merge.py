@@ -6,8 +6,6 @@
 import os
 import tempfile
 
-_test_dir = tempfile.mkdtemp(prefix="music_merge_test_")
-os.environ.setdefault("MUSIC_DB_PATH", os.path.join(_test_dir, "test.db"))
 os.environ.setdefault("MUSIC_ADMIN_PASSWORD_HASH", "$2b$04$abcdefghijklmnopqrstuvabcdefghijklmnopqrstuvwxyz012345")
 
 import pytest  # noqa: E402

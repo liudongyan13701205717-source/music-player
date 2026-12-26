@@ -34,12 +34,8 @@ print('  ' + scmd('rm -f /opt/music-player/routes/vip_pay.py /opt/music-player/c
 print('  语法: ' + scmd('python3 -m py_compile /opt/music-player/app.py /opt/music-player/routes/*.py /opt/music-player/core/*.py && echo COMPILE_OK'))
 
 print('== 3 管理密码轮换到 systemd drop-in ==')
-dropin_cmd = (
-    "mkdir -p /etc/systemd/system/gunicorn-music.service.d && "
-    "printf '[Service]\\nEnvironment=MUSIC_ADMIN_PASSWORD_HASH=%s\\n' '%s' > /etc/systemd/system/gunicorn-music.service.d/admin-hash.conf && "
-    "systemctl daemon-reload && echo DROPIN_OK"
-) % (new_hash, new_hash)
-print('  ' + scmd(dropin_cmd))
+print('  跳过：管理后台已于 2026-12-26 整体删除，无管理密码可轮换。')
+print('  如服务器上残留旧 drop-in（admin-hash.conf），可手动删除并 daemon-reload。')
 
 print('== 4 重启 ==')
 print('  ' + scmd('systemctl restart gunicorn-music && echo RESTART_OK'))
