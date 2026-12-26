@@ -9,7 +9,7 @@ import json
 import re
 import time as _time
 import random as _random
-from sources import register_source
+from sources.base import SourceProvider
 
 # ── 反检测：User-Agent 轮换池（Chrome 120-130, Windows/Mac） ──
 _USER_AGENTS = [
@@ -771,4 +771,39 @@ def get_lyrics_multi(artist: str, title: str) -> list:
 # 启动时加载Cookie
 _load_cookies()
 
-register_source("bilibili", "哔哩哔哩", search_bilibili)
+
+# ===== 音源 provider（由 sources/__init__.py 自动发现） =====
+class BilibiliProvider(SourceProvider):
+    """哔哩哔哩音源。方法体都从本模块取函数（而不是绑定固定对象），
+    以便调用方 monkeypatch 模块级函数时仍然生效。"""
+
+    name = "bilibili"
+    display_name = "哔哩哔哩"
+
+    def search(self, query, limit=10):
+        try:
+            return search_bilibili(query, limit) or []
+        except Exception as e:  # noqa: BLE001
+            print(f"[Source:bilibili] Error: {e}")
+            return []
+
+    def resolve_audio(self, song_id):
+        bvid = self.strip_prefix(song_id)
+        if not bvid:
+            return None
+        try:
+            return get_bilibili_audio(bvid) or None
+        except Exception:  # noqa: BLE001
+            return None
+
+    def get_stream_url(self, song_id):
+        bvid = self.strip_prefix(song_id)
+        if not bvid:
+            return None
+        return f"/api/stream/bilibili?bvid={bvid}"
+
+    def proxy_headers(self):
+        return _base_headers()
+
+
+PROVIDER = BilibiliProvider()
