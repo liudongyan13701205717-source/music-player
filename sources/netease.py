@@ -10,6 +10,7 @@
 fee=1（付费专辑曲）返回 code=-110。调用方应先用 resolve_audio 预检再展示。
 """
 import json
+import os
 
 import requests
 
@@ -23,6 +24,23 @@ _HEADERS = {"User-Agent": _UA, "Referer": "https://music.163.com/"}
 _TIMEOUT = 10
 
 
+def _cookie():
+    """可选配置 MUSIC_NETEASE_COOKIE：不配 = 纯匿名（默认，零操作）。
+    裸值（不含 '='）包装成 MUSIC_U=<值>。"""
+    v = (os.environ.get("MUSIC_NETEASE_COOKIE") or "").strip()
+    if not v:
+        return None
+    return v if "=" in v else "MUSIC_U=" + v
+
+
+def _headers():
+    h = dict(_HEADERS)
+    cookie = _cookie()
+    if cookie:
+        h["Cookie"] = cookie
+    return h
+
+
 class NeteaseProvider(SourceProvider):
     name = "netease"
     display_name = "网易云音乐"
@@ -31,7 +49,7 @@ class NeteaseProvider(SourceProvider):
     def search(self, query, limit=10):
         try:
             r = requests.get(_SEARCH_URL, params={"type": 1, "limit": int(limit), "s": query},
-                             headers=_HEADERS, timeout=_TIMEOUT)
+                             headers=_headers(), timeout=_TIMEOUT)
             data = r.json()
         except Exception as e:  # noqa: BLE001
             print(f"[Source:netease] search error: {e}")
@@ -79,7 +97,7 @@ class NeteaseProvider(SourceProvider):
         if not ids:
             return
         try:
-            r = requests.get(_DETAIL_URL, params={"ids": json.dumps(ids)}, headers=_HEADERS, timeout=_TIMEOUT)
+            r = requests.get(_DETAIL_URL, params={"ids": json.dumps(ids)}, headers=_headers(), timeout=_TIMEOUT)
             data = r.json()
         except Exception:  # noqa: BLE001
             return
@@ -97,23 +115,28 @@ class NeteaseProvider(SourceProvider):
 
     # ---------------------------------------------------------- resolve_audio
     def resolve_audio(self, song_id):
+        """音质阶梯：有 cookie 从 999000（无损）起，匿名从 320000 起，逐级降直到拿到 url。
+        地板 128k（用户约束：不提供更低的档位）。零配置：不配 cookie 行为与纯匿名一致。"""
         sid = self.strip_prefix(song_id)
         if not sid:
             return None
-        try:
-            r = requests.get(_PLAY_URL, params={"ids": json.dumps([int(sid)] if str(sid).isdigit() else [sid]), "br": "320000"},
-                             headers=_HEADERS, timeout=_TIMEOUT)
-            data = r.json()
-        except Exception as e:  # noqa: BLE001
-            print(f"[Source:netease] resolve error: {e}")
-            return None
-        try:
-            entry = (data.get("data") or [])[0]
-        except (AttributeError, IndexError, TypeError):
-            return None
-        if entry.get("code") != 200:
-            return None
-        return entry.get("url") or None
+        brs = ["999000", "320000", "128000"] if _cookie() else ["320000", "128000"]
+        ids_json = json.dumps([int(sid)] if str(sid).isdigit() else [sid])
+        for br in brs:
+            try:
+                r = requests.get(_PLAY_URL, params={"ids": ids_json, "br": br},
+                                 headers=_headers(), timeout=_TIMEOUT)
+                data = r.json()
+            except Exception as e:  # noqa: BLE001
+                print(f"[Source:netease] resolve error: {e}")
+                return None
+            try:
+                entry = (data.get("data") or [])[0]
+            except (AttributeError, IndexError, TypeError):
+                return None
+            if entry.get("code") == 200 and entry.get("url"):
+                return entry["url"]
+        return None
 
     # -------------------------------------------------------------- stream
     def get_stream_url(self, song_id):

@@ -28,7 +28,6 @@ def api_download_format():
             {"id": "mp4", "name": "MP4 视频", "type": "video"},
         ],
         "qualities": [
-            {"id": "64k", "name": "流畅 64kbps"},
             {"id": "128k", "name": "标准 128kbps"},
             {"id": "192k", "name": "高清 192kbps"},
             {"id": "320k", "name": "极高 320kbps"},
@@ -183,7 +182,7 @@ def _download_via_ytdlp(song_id: str, title: str, is_video: bool = False, qualit
     else:
         # B-8: 音质白名单，防注入；默认 192k
         _q = str(quality)
-        if _q not in ("64", "128", "192", "320"):
+        if _q not in ("128", "192", "320"):   # 音质下限 128k（用户约束：不提供更低的档位）
             _q = "192"
         ydl_opts.update({
             "format": "bestaudio/best",

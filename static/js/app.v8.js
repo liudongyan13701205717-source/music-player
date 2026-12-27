@@ -1395,8 +1395,9 @@ window.__APP_VERSION = "20260606-commercial-polish";
         modalHtml += '<div style="display:flex;align-items:center;gap:8px;margin:0 0 18px 0;justify-content:center;">';
         modalHtml += '<span style="color:var(--text-dim);font-size:0.85rem;">音质</span>';
         modalHtml += '<select id="dlQualitySelect" style="background:var(--input-bg);color:var(--fg);border:1px solid var(--border);border-radius:8px;padding:6px 10px;font-size:0.85rem;">';
-        var _qnames = { '64': '标准 64k', '128': '较高 128k', '192': '高品 192k', '320': '无损 320k' };
-        ['128', '192', '320', '64'].forEach(function(q) {
+        var _qnames = { '128': '标准 128k', '192': '高品 192k', '320': '无损 320k' };
+        // 音质下限 128k（64k 档已移除）
+        ['128', '192', '320'].forEach(function(q) {
           modalHtml += '<option value="' + q + '"' + (q === '192' ? ' selected' : '') + '>' + _qnames[q] + '</option>';
         });
         modalHtml += '</select></div>';
@@ -1451,7 +1452,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       // 网易云是固定 320k 直链，音质参数无意义；B 站走 yt_dlp 音质白名单
       var url = API + '/download?platform=' + encodeURIComponent(_dlPlatform) + '&song_id=' + encodeURIComponent(sid) + '&type=mp3';
       // 音质白名单（与后端一致）；非法值不传，后端回落 192
-      if (_dlPlatform === 'bilibili' && quality && ['64', '128', '192', '320'].indexOf(String(quality)) !== -1) url += '&quality=' + encodeURIComponent(quality);
+      if (_dlPlatform === 'bilibili' && quality && ['128', '192', '320'].indexOf(String(quality)) !== -1) url += '&quality=' + encodeURIComponent(quality);
       if (song.title) url += '&title=' + encodeURIComponent(song.title.substring(0, 50));
       if (song.artist) url += '&artist=' + encodeURIComponent(song.artist.substring(0, 50));
       

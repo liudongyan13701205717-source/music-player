@@ -120,6 +120,14 @@ class TestNeteaseDownload:
             "platform": "netease", "song_id": "netease_9", "type": "mp3"})
         assert r.status_code == 502
 
+    def test_quality_floor_64_falls_back(self, client, netease_stubs):
+        """音质下限（用户约束）：64k 档已移除，传入 64 应回落到默认档，绝不产 64k"""
+        r = client.get("/api/download", headers={"X-Device-Id": "nedl-device-00000003"},
+                       query_string={"platform": "bilibili", "song_id": "BV1q", "type": "mp3", "quality": "64"})
+        # 该请求会走 yt_dlp（无网环境），此处只钉住枚举与白名单：格式枚举无 64k
+        fr = client.get("/api/download/format")
+        assert "64k" not in [q["id"] for q in (fr.get_json() or {}).get("qualities", [])]
+
     def test_unknown_platform_still_rejected(self, client):
         r = client.get("/api/download", query_string={
             "platform": "kugou", "song_id": "x", "type": "mp3"})

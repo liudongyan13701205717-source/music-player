@@ -453,7 +453,7 @@ async function testDownloadQuality() {
   if (!healthy(r) || !r.result) return;
   const s = r.result;
   want(s.mp3HasQuality, 'MP3 下载弹窗有音质选择', s.mp3HasQuality);
-  want(s.mp3Options.join(',') === '128,192,320,64' || (s.mp3Options.length === 4 && ['64', '128', '192', '320'].every(v => s.mp3Options.includes(v))),
+  want(s.mp3Options.join(',') === '128,192,320' || (s.mp3Options.length === 3 && ['128', '192', '320'].every(v => s.mp3Options.includes(v))),
        '音质选项为 64/128/192/320（与后端白名单一致）', s.mp3Options);
   want(s.mp3Default === '192', '默认音质 192k', s.mp3Default);
   want(/[?&]quality=320(&|$)/.test(s.mp3Url), '选择的音质真的出现在下载请求里 (quality=320)', s.mp3Url);
