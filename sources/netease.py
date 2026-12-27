@@ -14,7 +14,7 @@ import os
 
 import requests
 
-from sources.base import SourceProvider
+from sources.base import SourceProvider, request_with_retry
 
 _SEARCH_URL = "https://music.163.com/api/search/get"
 _DETAIL_URL = "https://music.163.com/api/song/detail"
@@ -48,8 +48,9 @@ class NeteaseProvider(SourceProvider):
     # ---------------------------------------------------------------- search
     def search(self, query, limit=10):
         try:
-            r = requests.get(_SEARCH_URL, params={"type": 1, "limit": int(limit), "s": query},
-                             headers=_headers(), timeout=_TIMEOUT)
+            r = request_with_retry(requests.get, _SEARCH_URL,
+                                   params={"type": 1, "limit": int(limit), "s": query},
+                                   headers=_headers(), timeout=_TIMEOUT)
             data = r.json()
         except Exception as e:  # noqa: BLE001
             print(f"[Source:netease] search error: {e}")
@@ -124,8 +125,8 @@ class NeteaseProvider(SourceProvider):
         ids_json = json.dumps([int(sid)] if str(sid).isdigit() else [sid])
         for br in brs:
             try:
-                r = requests.get(_PLAY_URL, params={"ids": ids_json, "br": br},
-                                 headers=_headers(), timeout=_TIMEOUT)
+                r = request_with_retry(requests.get, _PLAY_URL, params={"ids": ids_json, "br": br},
+                                       headers=_headers(), timeout=_TIMEOUT)
                 data = r.json()
             except Exception as e:  # noqa: BLE001
                 print(f"[Source:netease] resolve error: {e}")

@@ -109,6 +109,12 @@ def _download_direct(platform: str, song_id: str, title: str):
         log.warning("%s download upstream failed for %s: %s", platform, sid, e)
         return jsonify({"error": "音频源连接失败，请稍后重试"}), 502
 
+    # Content-Type 防护：直链若是错误页（text/html 等）绝不落盘成 mp3
+    _ct = (upstream.headers.get("Content-Type") or "").lower()
+    if _ct and not (_ct.startswith("audio/") or "octet-stream" in _ct):
+        log.warning("%s download got non-audio content-type %s for %s", platform, _ct, sid)
+        return jsonify({"error": "音频源返回异常内容，请重试"}), 502
+
     safe_title = re.sub(r"[^\w\-_\. ]", "", (title or sid).replace(" ", "_"))[:50] or sid
     final_name = safe_title + ".mp3"
 

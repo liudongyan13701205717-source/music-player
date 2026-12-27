@@ -12,6 +12,24 @@ from __future__ import annotations
 from typing import Optional
 
 
+def request_with_retry(get_fn, url, tries=2, backoff=0.3, **kwargs):
+    """带重试的 HTTP GET：瞬时网络错误（连接重置/超时）重试同一请求。
+
+    get_fn 由调用方传入（通常是模块级 requests.get），保证测试打桩有效；
+    重试耗尽后抛最后一个异常，由调用方决定降级方式。
+    """
+    import time as _time
+    last = None
+    for i in range(max(tries, 1)):
+        try:
+            return get_fn(url, **kwargs)
+        except Exception as e:  # noqa: BLE001 — 网络类异常统一重试
+            last = e
+            if i < tries - 1 and backoff:
+                _time.sleep(backoff)
+    raise last
+
+
 class SourceProvider:
     """一个音源。子类需实现 name / display_name 与四个方法。"""
 

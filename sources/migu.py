@@ -16,7 +16,7 @@ import re
 
 import requests
 
-from sources.base import SourceProvider
+from sources.base import SourceProvider, request_with_retry
 
 _SEARCH_URL = "https://c.musicapp.migu.cn/v1.0/content/search_all.do"
 _LISTEN_URL = "https://c.musicapp.migu.cn/strategy/listen-url/h5/v2.4"
@@ -67,7 +67,7 @@ class MiguProvider(SourceProvider):
     # ------------------------------------------------------------------ search
     def search(self, query, limit=10):
         try:
-            r = requests.get(_SEARCH_URL, params={
+            r = request_with_retry(requests.get, _SEARCH_URL, params={
                 "text": query, "pageNo": 1, "pageSize": int(limit), "isCopyright": 1, "sort": 1,
                 "searchSwitch": json.dumps({"song": 1, "album": 0, "singer": 0, "tag": 0, "lyric": 0}),
             }, headers=_SEARCH_HEADERS, timeout=_TIMEOUT)
@@ -116,7 +116,7 @@ class MiguProvider(SourceProvider):
         tones = _FORMAT_CACHE.get(content_id) or _FALLBACK_FORMATS
         for tone, resource_type in tones:
             try:
-                r = requests.get(_LISTEN_URL, params={
+                r = request_with_retry(requests.get, _LISTEN_URL, params={
                     "contentId": content_id, "copyrightId": copyright_id,
                     "resourceType": resource_type, "netType": "01", "toneFlag": tone,
                     "scene": "", "lowerQualityContentId": content_id,
