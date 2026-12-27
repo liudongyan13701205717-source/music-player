@@ -401,7 +401,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
     }
 
     // ===== 多音源：显示名与标签 =====
-    var _SOURCE_NAMES = { bilibili: '哔哩哔哩', netease: '网易云音乐' };
+    var _SOURCE_NAMES = { bilibili: '哔哩哔哩', netease: '网易云音乐', migu: '咪咕音乐' };
     function sourceDisplayName(platform) {
       return _SOURCE_NAMES[platform] || platform || '未知音源';
     }
@@ -470,7 +470,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
         };
         actions.appendChild(playBtn);
         // 下载支持 B 站源（MP3/MP4）与网易云（仅 MP3）；其他平台不显示按钮
-        if (_downloadsEnabled && (!song.platform || song.platform === 'bilibili' || song.platform === 'netease')) {
+        if (_downloadsEnabled && (!song.platform || song.platform === 'bilibili' || song.platform === 'netease' || song.platform === 'migu')) {
           const dlMP3Btn = document.createElement('button');
           dlMP3Btn.className = 'action-btn';
           dlMP3Btn.textContent = 'MP3';
@@ -1438,6 +1438,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       var sid = song._bvid || song.id || '';
       sid = String(sid);
       if (_dlPlatform === 'bilibili') sid = sid.replace(/^bilibili_/, '');
+      // netease/migu：song_id 保留 <platform>_ 前缀，后端 strip_prefix 处理
       if (!sid) { showToast('无法获取歌曲ID'); return; }
       
       
@@ -1590,12 +1591,12 @@ window.__APP_VERSION = "20260606-commercial-polish";
     function downloadSelected() {
         if (state.multiSelectSongs.length === 0) { showToast('请先选择歌曲'); return; }
         // 下载仅支持 B 站源：过滤掉其他平台的歌，避免注定失败的请求
-        var dl = state.multiSelectSongs.filter(function(s) { return !s.platform || s.platform === 'bilibili' || s.platform === 'netease'; });
-        if (dl.length === 0) { showToast('所选歌曲均不支持下载（仅B站/网易云可下载）'); return; }
+        var dl = state.multiSelectSongs.filter(function(s) { return !s.platform || s.platform === 'bilibili' || s.platform === 'netease' || s.platform === 'migu'; });
+        if (dl.length === 0) { showToast('所选歌曲均不支持下载（仅B站/网易云/咪咕可下载）'); return; }
         if (dl.length < state.multiSelectSongs.length) showToast('已跳过' + (state.multiSelectSongs.length - dl.length) + '首不支持下载的歌');
         showToast('开始下载已选' + dl.length + ' 首');
         dl.forEach(function(song, index) {
-            setTimeout(function() { downloadSong(song, song.platform === 'netease' ? 'mp3' : 'mp4'); }, index * 1500);
+            setTimeout(function() { downloadSong(song, (song.platform === 'netease' || song.platform === 'migu') ? 'mp3' : 'mp4'); }, index * 1500);
         });
         toggleMultiSelect();
     }

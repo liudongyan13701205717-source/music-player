@@ -80,9 +80,11 @@ class TestRegistration:
         assert p.display_name == "网易云音乐"
         assert p.enabled is True
 
-    def test_both_sources_registered(self):
+    def test_sources_registered(self):
+        """B站+网易云必须注册（咪咕等后续源不在此断言范围，见 test_source_migu.py）"""
         from sources import get_providers
-        assert [x.name for x in get_providers()] == ["bilibili", "netease"]
+        names = {x.name for x in get_providers()}
+        assert {"bilibili", "netease"} <= names
 
 
 # ===========================================================================

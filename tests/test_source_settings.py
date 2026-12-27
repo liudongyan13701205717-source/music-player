@@ -72,8 +72,10 @@ class TestToggle:
         assert [s for s in client.get("/api/sources").get_json()["sources"] if s["name"] == "netease"][0]["enabled"] is False
 
     def test_last_enabled_source_cannot_be_disabled(self, client):
-        """至少保留一个启用的源"""
-        client.post("/api/sources/netease/toggle")                 # 关掉网易云，只剩 B 站
+        """至少保留一个启用的源：先关掉除 B 站外所有源，再关 B 站必须被拒"""
+        for p in get_providers(enabled_only=False):
+            if p.name != "bilibili" and p.enabled:
+                client.post("/api/sources/%s/toggle" % p.name)
         r = client.post("/api/sources/bilibili/toggle")
         assert r.status_code == 400
         assert get_provider("bilibili").enabled is True
@@ -87,6 +89,7 @@ class TestToggle:
 
     def test_disabled_source_disappears_from_enabled_list(self, client):
         client.post("/api/sources/netease/toggle")
-        assert [p.name for p in get_providers(enabled_only=True)] == ["bilibili"]
+        enabled = [p.name for p in get_providers(enabled_only=True)]
+        assert "netease" not in enabled and "bilibili" in enabled
         # 完整列表仍然包含它（只是 enabled=False）
         assert "netease" in [p.name for p in get_providers(enabled_only=False)]

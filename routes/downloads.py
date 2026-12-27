@@ -82,20 +82,20 @@ def api_download():
         if dl_type == "mp4":
             return _download_via_ytdlp(song_id, title, is_video=True)
         return jsonify({"error": "不支持的下载类型"}), 400
-    if platform == "netease":
-        # 网易云：resolve_audio 返回直链 MP3（br=320000），服务端转发即可，无 MP4
+    if platform in ("netease", "migu"):
+        # 直链类音源：resolve_audio 返回 MP3 直链，服务端转发即可，无 MP4
         if dl_type != "mp3":
-            return jsonify({"error": "网易云仅支持 MP3 下载"}), 400
-        return _download_netease(song_id, title)
+            return jsonify({"error": "该音源仅支持 MP3 下载"}), 400
+        return _download_direct(platform, song_id, title)
     return jsonify({"error": "不支持的平台"}), 400
 
 
-def _download_netease(song_id: str, title: str):
+def _download_direct(platform: str, song_id: str, title: str):
     """网易云 MP3 下载：解析直链 → 服务端拉流 → attachment 回传（记录下载）"""
     from sources import get_provider
-    provider = get_provider("netease")
+    provider = get_provider(platform)
     if provider is None or not provider.enabled:
-        return jsonify({"error": "网易云音源未启用"}), 404
+        return jsonify({"error": "音源未启用"}), 404
     sid = provider.strip_prefix(song_id)
     if not sid:
         return jsonify({"error": "缺少歌曲ID"}), 400
@@ -106,21 +106,21 @@ def _download_netease(song_id: str, title: str):
         upstream = requests.get(url, headers=provider.proxy_headers(), stream=True, timeout=30)
         upstream.raise_for_status()
     except Exception as e:  # noqa: BLE001
-        log.warning("netease download upstream failed for %s: %s", sid, e)
+        log.warning("%s download upstream failed for %s: %s", platform, sid, e)
         return jsonify({"error": "音频源连接失败，请稍后重试"}), 502
 
     safe_title = re.sub(r"[^\w\-_\. ]", "", (title or sid).replace(" ", "_"))[:50] or sid
     final_name = safe_title + ".mp3"
 
     # 落临时文件再写标签（流式转发无法后处理）；完成后延迟删除
-    tmp_path = os.path.join(MP4_TMP_DIR, "netease_%s.mp3" % sid)
+    tmp_path = os.path.join(MP4_TMP_DIR, "%s_%s.mp3" % (platform, sid))
     try:
         with open(tmp_path, "wb") as fp:
             for chunk in upstream.iter_content(chunk_size=262144):
                 if chunk:
                     fp.write(chunk)
     except Exception as e:  # noqa: BLE001
-        log.warning("netease download stream failed for %s: %s", sid, e)
+        log.warning("%s download stream failed for %s: %s", platform, sid, e)
         try:
             os.unlink(tmp_path)
         except OSError:
@@ -144,16 +144,17 @@ def _download_netease(song_id: str, title: str):
     except Exception:
         pass
 
-    # B-9: 下载记录（设备桶）；song_id 存规范形式 netease_<id>，与收藏/歌单一致
+    # B-9: 下载记录（设备桶）；song_id 存规范形式 <platform>_<id>，与收藏/歌单一致
     try:
         from core.database import add_download_record
         _dev = _get_user_id_from_request() or "default"
-        _sid = str(song_id) if str(song_id).startswith("netease_") else "netease_" + str(sid)
+        _prefix = platform + "_"
+        _sid = str(song_id) if str(song_id).startswith(_prefix) else _prefix + str(sid)
         add_download_record(_dev, _sid, request.args.get("title", "") or title,
                             request.args.get("artist", ""), "mp3", os.path.getsize(tmp_path), "done")
     except Exception:
         pass
-    _schedule_cleanup(tmp_path, "netease_%s" % sid, delay=90)   # 发送后 90 秒删除临时文件
+    _schedule_cleanup(tmp_path, "%s_%s" % (platform, sid), delay=90)   # 发送后 90 秒删除临时文件
     return flask_send_file(
         tmp_path,
         mimetype="audio/mpeg",
