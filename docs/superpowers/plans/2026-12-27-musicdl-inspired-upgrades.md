@@ -22,6 +22,9 @@
 - 网易云下载前 HEAD/Range 探测（Content-Type/长度校验，失败即换下一级音质或报错）
 - netease/migu 请求加 max_retries=2 的重试层（失败换 UA）
 
-## Task 5: 酷狗源（⑤）
+## Task 5: 酷狗源（⑤）—— ❌ 已放弃（2026-12-27，用户确认）
+实测结论：酷狗官方移动 API（签名/参数完全按 musicdl 复刻，status=1 拿到直链）匿名下**任何音质档都只返回 60 秒试听片段**
+（hash_offset end_ms=60000，128k 完整 3.6MB 实发 960KB）。完整播放只有登录 cookie（违反零登录约束）或第三方灰产接口
+（musicdl 因此接了 8 个随时会死的第三方 API，不符合全官方 API 原则）。设备注册也被风控拒绝（df failure，完整设备信息+kg-* 头都无效）。
 - 移动端 API 路线（kugouutils 思路）：设备注册 dfid + 请求签名 + tracker 直链
 - 独立 task，风险：签名算法随 App 版本失效
