@@ -112,121 +112,51 @@ def _download_netease(song_id: str, title: str):
     safe_title = re.sub(r"[^\w\-_\. ]", "", (title or sid).replace(" ", "_"))[:50] or sid
     final_name = safe_title + ".mp3"
 
-    def _gen():
-        try:
+    # 落临时文件再写标签（流式转发无法后处理）；完成后延迟删除
+    tmp_path = os.path.join(MP4_TMP_DIR, "netease_%s.mp3" % sid)
+    try:
+        with open(tmp_path, "wb") as fp:
             for chunk in upstream.iter_content(chunk_size=262144):
                 if chunk:
-                    yield chunk
-        finally:
-            upstream.close()
+                    fp.write(chunk)
+    except Exception as e:  # noqa: BLE001
+        log.warning("netease download stream failed for %s: %s", sid, e)
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        return jsonify({"error": "音频下载中断，请重试"}), 502
+
+    try:
+        from core.tags import write_audio_tags
+        from sources.bilibili import get_lyrics_multi
+        _lines = get_lyrics_multi(request.args.get("artist", ""), title or "")
+        _cover = None
+        _cover_url = request.args.get("cover_url", "")
+        if _cover_url:
+            try:
+                _cr = requests.get(_cover_url, timeout=10)
+                _cr.raise_for_status()
+                _cover = _cr.content
+            except Exception:
+                _cover = None
+        write_audio_tags(tmp_path, title=title or safe_title, artist=request.args.get("artist", ""), lyrics_lines=_lines, cover_bytes=_cover)
+    except Exception:
+        pass
 
     # B-9: 下载记录（设备桶）；song_id 存规范形式 netease_<id>，与收藏/歌单一致
     try:
         from core.database import add_download_record
         _dev = _get_user_id_from_request() or "default"
         _sid = str(song_id) if str(song_id).startswith("netease_") else "netease_" + str(sid)
-        _size = int(upstream.headers.get("Content-Length") or 0)
         add_download_record(_dev, _sid, request.args.get("title", "") or title,
-                            request.args.get("artist", ""), "mp3", _size, "done")
+                            request.args.get("artist", ""), "mp3", os.path.getsize(tmp_path), "done")
     except Exception:
         pass
-    from urllib.parse import quote as _urlquote
-    encoded_final = _urlquote(final_name, safe="!#$&+-.^_`|~")
-    return Response(
-        _gen(),
-        status=200,
-        content_type="audio/mpeg",
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_final}"},
-    )
-
-
-def _download_via_ytdlp(song_id: str, title: str, is_video: bool = False, quality: str = "192"):
-    try:
-        from yt_dlp import YoutubeDL
-    except Exception as e:
-        return jsonify({"error": f"下载组件缺失: {e}"}), 500
-    url = f"https://www.bilibili.com/video/{song_id}"
-    cookie_str = ""
-    try:
-        from sources.bilibili import get_cookie_string as _gcs
-        cookie_str = _gcs() or ""
-    except Exception:
-        pass
-    ydl_opts = {
-        "quiet": True,
-        "no_warnings": True,
-        "overwrites": True,
-        "noplaylist": True,
-        "geo_bypass": True,
-        "referer": "https://www.bilibili.com/",
-        "http_headers": {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-            "Sec-Fetch-Site": "same-origin",
-            "Sec-Fetch-Mode": "navigate",
-            "Sec-Fetch-User": "?1",
-            "Sec-Fetch-Dest": "document",
-        },
-        "extractor_args": {"bilibili": {"comment_sort": ["hot"]}},
-        "merge_output_format": "mp4",
-    }
-    if cookie_str:
-        ydl_opts["http_headers"]["Cookie"] = cookie_str
-    if is_video:
-        ydl_opts.update({
-            "format": "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
-            "outtmpl": os.path.join(MP4_TMP_DIR, f"{song_id}.%(ext)s"),
-            "consoletitle": True,
-        })
-    else:
-        # B-8: 音质白名单，防注入；默认 192k
-        _q = str(quality)
-        if _q not in ("128", "192", "320"):   # 音质下限 128k（用户约束：不提供更低的档位）
-            _q = "192"
-        ydl_opts.update({
-            "format": "bestaudio/best",
-            "outtmpl": os.path.join(MP4_TMP_DIR, f"{song_id}.%(ext)s"),
-            "postprocessors": [
-                {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": _q}
-            ],
-        })
-    safe_title = (title or song_id).replace(" ", "_")
-    safe_title = re.sub(r"[^\w\-_\. ]", "", safe_title)[:50]
-    info = None
-    try:
-        from urllib.parse import quote as _urlquote
-        with YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=True)
-            out_path = ydl.prepare_filename(info)
-            if not is_video:
-                out_path = os.path.splitext(out_path)[0] + ".mp3"
-    except Exception as e:
-        return jsonify({"error": f"下载失败: {e}"}), 502
-    if not out_path or not os.path.exists(out_path):
-        return jsonify({"error": "文件生成失败"}), 502
-    ext = os.path.splitext(out_path)[1].lower()
-    mime = "video/mp4" if ext == ".mp4" else "audio/mpeg"
-    final_name = f"{safe_title}{ext}"
-    encoded_final = _urlquote(final_name, safe="!#$&+-.^_`|~")
-    # B-9: 记录下载（设备桶）
-    try:
-        from core.database import add_download_record
-        _dev = _get_user_id_from_request() or "default"
-        _title = request.args.get("title", "") or title or ""
-        _artist = request.args.get("artist", "")
-        # song_id 统一存规范形式 bilibili_<BV>（与收藏/歌单/播放统计一致）；此处的 song_id 是裸 BV 号
-        _sid = str(song_id)
-        if not _sid.startswith("bilibili_"):
-            _sid = "bilibili_" + _sid
-        add_download_record(_dev, _sid, _title, _artist,
-                            "mp4" if is_video else "mp3",
-                            os.path.getsize(out_path), "done")
-    except Exception:
-        pass
+    _schedule_cleanup(tmp_path, "netease_%s" % sid, delay=90)   # 发送后 90 秒删除临时文件
     return flask_send_file(
-        out_path,
-        mimetype=mime,
+        tmp_path,
+        mimetype="audio/mpeg",
         as_attachment=True,
         download_name=final_name,
     )

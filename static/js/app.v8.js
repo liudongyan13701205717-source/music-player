@@ -1455,6 +1455,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
       if (_dlPlatform === 'bilibili' && quality && ['128', '192', '320'].indexOf(String(quality)) !== -1) url += '&quality=' + encodeURIComponent(quality);
       if (song.title) url += '&title=' + encodeURIComponent(song.title.substring(0, 50));
       if (song.artist) url += '&artist=' + encodeURIComponent(song.artist.substring(0, 50));
+      // 封面：后端写进 ID3 标签（拉取失败时后端自动忽略）
+      if (song.cover_url) url += '&cover_url=' + encodeURIComponent(song.cover_url.substring(0, 300));
       
       showToast('正在获取音频链接 ' + (song.title || sid));
       var startTime = Date.now();

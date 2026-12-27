@@ -1,4 +1,5 @@
 flask
+mutagen
 requests
 gunicorn
 # 说明：核心运行仅需以上三项。

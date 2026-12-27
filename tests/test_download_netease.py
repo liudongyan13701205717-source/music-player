@@ -52,6 +52,8 @@ def netease_stubs(monkeypatch):
 
     monkeypatch.setattr(p, "resolve_audio", fake_resolve)
     monkeypatch.setattr(dl.requests, "get", fake_get)
+    # 歌词拉取打桩（测试不得触网）；返回 LRC 形态数据以覆盖内嵌歌词路径
+    monkeypatch.setattr("sources.bilibili.get_lyrics_multi", lambda a, t: [{"time": 1.0, "text": "stub行"}])
     return calls
 
 
@@ -76,7 +78,8 @@ class TestNeteaseDownload:
         assert "audio" in (r.headers.get("Content-Type") or "")
         cd = r.headers.get("Content-Disposition") or ""
         assert "attachment" in cd and ".mp3" in cd, cd
-        assert len(r.get_data()) == 4096
+        body = r.get_data()
+        assert body.startswith(b"ID3") and len(body) >= 4096   # ID3 标签 + 音频数据
         # 直链请求带网易云 Referer（防盗链）
         assert "music.163.com" in (netease_stubs["headers"].get("Referer") or ""), netease_stubs["headers"]
         # 下载记录：规范 id netease_9、mp3、大小 4096
@@ -89,7 +92,7 @@ class TestNeteaseDownload:
             conn.close()
         assert row is not None, "下载未记录"
         assert row["song_id"] == "netease_9" and row["type"] == "mp3"
-        assert row["size"] == 4096 and row["status"] == "done"
+        assert row["size"] >= 4096 and row["status"] == "done"
 
     def test_accepts_bare_and_prefixed_song_id(self, client, netease_stubs):
         r = client.get("/api/download", headers={"X-Device-Id": "nedl-device-00000002"},
