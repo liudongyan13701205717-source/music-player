@@ -469,20 +469,22 @@ window.__APP_VERSION = "20260606-commercial-polish";
           playSong(song);
         };
         actions.appendChild(playBtn);
-        // 下载仅支持 B 站源：非 B 站歌不显示按钮（点击只会得到误导性的失败提示）
-        if (_downloadsEnabled && (!song.platform || song.platform === 'bilibili')) {
+        // 下载支持 B 站源（MP3/MP4）与网易云（仅 MP3）；其他平台不显示按钮
+        if (_downloadsEnabled && (!song.platform || song.platform === 'bilibili' || song.platform === 'netease')) {
           const dlMP3Btn = document.createElement('button');
           dlMP3Btn.className = 'action-btn';
           dlMP3Btn.textContent = 'MP3';
           dlMP3Btn.onclick = () => downloadSong(song, 'mp3');
           dlMP3Btn.style.display = state.multiSelectMode ? 'none' : '';
           actions.appendChild(dlMP3Btn);
-          const dlMP4Btn = document.createElement('button');
-          dlMP4Btn.className = 'action-btn';
-          dlMP4Btn.textContent = 'MP4';
-          dlMP4Btn.style.display = state.multiSelectMode ? 'none' : '';
-          dlMP4Btn.onclick = () => downloadSong(song, 'mp4');
-          actions.appendChild(dlMP4Btn);
+          if (!song.platform || song.platform === 'bilibili') {
+            const dlMP4Btn = document.createElement('button');
+            dlMP4Btn.className = 'action-btn';
+            dlMP4Btn.textContent = 'MP4';
+            dlMP4Btn.style.display = state.multiSelectMode ? 'none' : '';
+            dlMP4Btn.onclick = () => downloadSong(song, 'mp4');
+            actions.appendChild(dlMP4Btn);
+          }
         }
         const favBtn = document.createElement('button');
         favBtn.className = 'action-btn';
@@ -1389,7 +1391,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       modalHtml += '版权归原作者所有';
       modalHtml += '</p>';
       // B-8: MP3 可选音质（与后端白名单 64/128/192/320 一致，默认 192）；MP4 无音质档位
-      if (type !== 'mp4') {
+      if (type !== 'mp4' && (!song.platform || song.platform === 'bilibili')) {
         modalHtml += '<div style="display:flex;align-items:center;gap:8px;margin:0 0 18px 0;justify-content:center;">';
         modalHtml += '<span style="color:var(--text-dim);font-size:0.85rem;">音质</span>';
         modalHtml += '<select id="dlQualitySelect" style="background:var(--input-bg);color:var(--fg);border:1px solid var(--border);border-radius:8px;padding:6px 10px;font-size:0.85rem;">';
@@ -1431,8 +1433,10 @@ window.__APP_VERSION = "20260606-commercial-polish";
     };
     // 瀹為檯涓嬭浇閫昏緫锛堜粠downloadSong鎷嗗垎鍑烘潵锛?
     function _doDownload(song, type, quality) {
+      var _dlPlatform = (!song.platform || song.platform === 'bilibili') ? 'bilibili' : song.platform;
       var sid = song._bvid || song.id || '';
-      sid = String(sid).replace(/^bilibili_/, '');
+      sid = String(sid);
+      if (_dlPlatform === 'bilibili') sid = sid.replace(/^bilibili_/, '');
       if (!sid) { showToast('无法获取歌曲ID'); return; }
       
       
@@ -1444,9 +1448,10 @@ window.__APP_VERSION = "20260606-commercial-polish";
       }
       
       // MP3涓嬭浇
-      var url = API + '/download?platform=bilibili&song_id=' + encodeURIComponent(sid) + '&type=mp3';
+      // 网易云是固定 320k 直链，音质参数无意义；B 站走 yt_dlp 音质白名单
+      var url = API + '/download?platform=' + encodeURIComponent(_dlPlatform) + '&song_id=' + encodeURIComponent(sid) + '&type=mp3';
       // 音质白名单（与后端一致）；非法值不传，后端回落 192
-      if (quality && ['64', '128', '192', '320'].indexOf(String(quality)) !== -1) url += '&quality=' + encodeURIComponent(quality);
+      if (_dlPlatform === 'bilibili' && quality && ['64', '128', '192', '320'].indexOf(String(quality)) !== -1) url += '&quality=' + encodeURIComponent(quality);
       if (song.title) url += '&title=' + encodeURIComponent(song.title.substring(0, 50));
       if (song.artist) url += '&artist=' + encodeURIComponent(song.artist.substring(0, 50));
       
@@ -1582,12 +1587,12 @@ window.__APP_VERSION = "20260606-commercial-polish";
     function downloadSelected() {
         if (state.multiSelectSongs.length === 0) { showToast('请先选择歌曲'); return; }
         // 下载仅支持 B 站源：过滤掉其他平台的歌，避免注定失败的请求
-        var dl = state.multiSelectSongs.filter(function(s) { return !s.platform || s.platform === 'bilibili'; });
-        if (dl.length === 0) { showToast('所选歌曲均不支持下载（仅B站源可下载）'); return; }
+        var dl = state.multiSelectSongs.filter(function(s) { return !s.platform || s.platform === 'bilibili' || s.platform === 'netease'; });
+        if (dl.length === 0) { showToast('所选歌曲均不支持下载（仅B站/网易云可下载）'); return; }
         if (dl.length < state.multiSelectSongs.length) showToast('已跳过' + (state.multiSelectSongs.length - dl.length) + '首不支持下载的歌');
         showToast('开始下载已选' + dl.length + ' 首');
         dl.forEach(function(song, index) {
-            setTimeout(function() { downloadSong(song, 'mp4'); }, index * 1500);
+            setTimeout(function() { downloadSong(song, song.platform === 'netease' ? 'mp3' : 'mp4'); }, index * 1500);
         });
         toggleMultiSelect();
     }

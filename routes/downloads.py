@@ -7,6 +7,7 @@ import threading
 import logging
 
 from flask import Blueprint, jsonify, request, Response, send_file as flask_send_file
+import requests
 
 from core.helpers import log, _mark_song_unplayable
 from core import paths
@@ -76,14 +77,68 @@ def api_download():
     quality = request.args.get("quality", "192")
     if not platform or not song_id:
         return jsonify({"error": "Missing platform or song_id"}), 400
-    if platform != "bilibili":
-        return jsonify({"error": "不支持的平台"}), 400
+    if platform == "bilibili":
+        if dl_type == "mp3":
+            return _download_via_ytdlp(song_id, title, is_video=False, quality=quality)
+        if dl_type == "mp4":
+            return _download_via_ytdlp(song_id, title, is_video=True)
+        return jsonify({"error": "不支持的下载类型"}), 400
+    if platform == "netease":
+        # 网易云：resolve_audio 返回直链 MP3（br=320000），服务端转发即可，无 MP4
+        if dl_type != "mp3":
+            return jsonify({"error": "网易云仅支持 MP3 下载"}), 400
+        return _download_netease(song_id, title)
+    return jsonify({"error": "不支持的平台"}), 400
 
-    if dl_type == "mp3":
-        return _download_via_ytdlp(song_id, title, is_video=False, quality=quality)
-    if dl_type == "mp4":
-        return _download_via_ytdlp(song_id, title, is_video=True)
-    return jsonify({"error": "不支持的下载类型"}), 400
+
+def _download_netease(song_id: str, title: str):
+    """网易云 MP3 下载：解析直链 → 服务端拉流 → attachment 回传（记录下载）"""
+    from sources import get_provider
+    provider = get_provider("netease")
+    if provider is None or not provider.enabled:
+        return jsonify({"error": "网易云音源未启用"}), 404
+    sid = provider.strip_prefix(song_id)
+    if not sid:
+        return jsonify({"error": "缺少歌曲ID"}), 400
+    url = provider.resolve_audio(sid)
+    if not url:
+        return jsonify({"error": "无法获取音频，该歌曲可能需要版权授权"}), 404
+    try:
+        upstream = requests.get(url, headers=provider.proxy_headers(), stream=True, timeout=30)
+        upstream.raise_for_status()
+    except Exception as e:  # noqa: BLE001
+        log.warning("netease download upstream failed for %s: %s", sid, e)
+        return jsonify({"error": "音频源连接失败，请稍后重试"}), 502
+
+    safe_title = re.sub(r"[^\w\-_\. ]", "", (title or sid).replace(" ", "_"))[:50] or sid
+    final_name = safe_title + ".mp3"
+
+    def _gen():
+        try:
+            for chunk in upstream.iter_content(chunk_size=262144):
+                if chunk:
+                    yield chunk
+        finally:
+            upstream.close()
+
+    # B-9: 下载记录（设备桶）；song_id 存规范形式 netease_<id>，与收藏/歌单一致
+    try:
+        from core.database import add_download_record
+        _dev = _get_user_id_from_request() or "default"
+        _sid = str(song_id) if str(song_id).startswith("netease_") else "netease_" + str(sid)
+        _size = int(upstream.headers.get("Content-Length") or 0)
+        add_download_record(_dev, _sid, request.args.get("title", "") or title,
+                            request.args.get("artist", ""), "mp3", _size, "done")
+    except Exception:
+        pass
+    from urllib.parse import quote as _urlquote
+    encoded_final = _urlquote(final_name, safe="!#$&+-.^_`|~")
+    return Response(
+        _gen(),
+        status=200,
+        content_type="audio/mpeg",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_final}"},
+    )
 
 
 def _download_via_ytdlp(song_id: str, title: str, is_video: bool = False, quality: str = "192"):

@@ -1,0 +1,126 @@
+"""
+网易云歌曲下载（MP3 直链转发）——不依赖网络。
+POST/GET /api/download?platform=netease&song_id=netease_9&type=mp3
+  - resolve_audio 拿直链（打桩）→ 服务端拉流（打桩）→ attachment 回传 + 下载记录
+  - type=mp4 → 400（网易云无视频）
+  - 解析失败 → 404；上游拉流失败 → 502
+运行：pytest tests/test_download_netease.py -v
+"""
+import os
+import tempfile
+
+_test_dir = tempfile.mkdtemp(prefix="music_nedl_test_")
+os.environ.setdefault("MUSIC_DB_PATH", os.path.join(_test_dir, "test.db"))
+
+import pytest  # noqa: E402
+
+from app import app  # noqa: E402
+import core.database as db  # noqa: E402
+import routes.downloads as dl  # noqa: E402
+from sources import get_provider  # noqa: E402
+
+
+@pytest.fixture()
+def client():
+    return app.test_client()
+
+
+@pytest.fixture()
+def netease_stubs(monkeypatch):
+    """网易云直链 + 上游响应全部打桩；resolve_audio 收到的参数也会记录。"""
+    p = get_provider("netease")
+    calls = {"resolve": []}
+
+    class _Resp:
+        status_code = 200
+        headers = {"Content-Type": "audio/mpeg", "Content-Length": "4096"}
+        def raise_for_status(self):
+            pass
+        def iter_content(self, chunk_size=1):
+            yield b"a" * 4096
+        def close(self):
+            pass
+
+    def fake_resolve(song_id):
+        calls["resolve"].append(song_id)
+        return "http://upstream.test/audio.mp3"
+
+    def fake_get(url, headers=None, stream=True, timeout=None):
+        calls["url"] = url
+        calls["headers"] = headers or {}
+        return _Resp()
+
+    monkeypatch.setattr(p, "resolve_audio", fake_resolve)
+    monkeypatch.setattr(dl.requests, "get", fake_get)
+    return calls
+
+
+@pytest.fixture(autouse=True)
+def _clean_records():
+    yield
+    conn = db.get_db()
+    try:
+        conn.execute("DELETE FROM download_records WHERE device_id LIKE 'nedl-%'")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+class TestNeteaseDownload:
+    def test_mp3_streams_attachment_and_records(self, client, netease_stubs):
+        dev = {"X-Device-Id": "nedl-device-00000001"}
+        r = client.get("/api/download", headers=dev, query_string={
+            "platform": "netease", "song_id": "netease_9",
+            "type": "mp3", "title": "夜曲", "artist": "周杰伦"})
+        assert r.status_code == 200, r.get_data(as_text=True)[:120]
+        assert "audio" in (r.headers.get("Content-Type") or "")
+        cd = r.headers.get("Content-Disposition") or ""
+        assert "attachment" in cd and ".mp3" in cd, cd
+        assert len(r.get_data()) == 4096
+        # 直链请求带网易云 Referer（防盗链）
+        assert "music.163.com" in (netease_stubs["headers"].get("Referer") or ""), netease_stubs["headers"]
+        # 下载记录：规范 id netease_9、mp3、大小 4096
+        conn = db.get_db()
+        try:
+            row = conn.execute(
+                "SELECT song_id, title, type, size, status FROM download_records WHERE device_id=?",
+                ("nedl-device-00000001",)).fetchone()
+        finally:
+            conn.close()
+        assert row is not None, "下载未记录"
+        assert row["song_id"] == "netease_9" and row["type"] == "mp3"
+        assert row["size"] == 4096 and row["status"] == "done"
+
+    def test_accepts_bare_and_prefixed_song_id(self, client, netease_stubs):
+        r = client.get("/api/download", headers={"X-Device-Id": "nedl-device-00000002"},
+                       query_string={"platform": "netease", "song_id": "9", "type": "mp3"})
+        assert r.status_code == 200
+        assert netease_stubs["resolve"][-1] == "9"
+
+    def test_mp4_rejected(self, client):
+        r = client.get("/api/download", query_string={
+            "platform": "netease", "song_id": "netease_9", "type": "mp4"})
+        assert r.status_code == 400
+        assert "MP3" in (r.get_json() or {}).get("error", "")
+
+    def test_unresolvable_song_404(self, client, monkeypatch):
+        p = get_provider("netease")
+        monkeypatch.setattr(p, "resolve_audio", lambda sid: None)
+        r = client.get("/api/download", query_string={
+            "platform": "netease", "song_id": "netease_dead", "type": "mp3"})
+        assert r.status_code == 404
+
+    def test_upstream_failure_502(self, client, monkeypatch):
+        p = get_provider("netease")
+        monkeypatch.setattr(p, "resolve_audio", lambda sid: "http://upstream.test/x.mp3")
+        def boom(*a, **k):
+            raise ConnectionError("upstream down")
+        monkeypatch.setattr(dl.requests, "get", boom)
+        r = client.get("/api/download", query_string={
+            "platform": "netease", "song_id": "netease_9", "type": "mp3"})
+        assert r.status_code == 502
+
+    def test_unknown_platform_still_rejected(self, client):
+        r = client.get("/api/download", query_string={
+            "platform": "kugou", "song_id": "x", "type": "mp3"})
+        assert r.status_code == 400

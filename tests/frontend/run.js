@@ -598,7 +598,7 @@ async function testSourceToggles() {
 }
 
 // =====================================================================
-// 8. 下载按钮平台可见性（审查 Important #1：非 B 站歌曲不显示下载按钮）
+// 8. 下载按钮平台可见性（B站 MP3+MP4；网易云仅 MP3；其他平台无按钮）
 // =====================================================================
 async function testDownloadButtonVisibility() {
   group('downloads 非B站歌隐藏下载按钮');
@@ -616,9 +616,57 @@ async function testDownloadButtonVisibility() {
   })()`);
   if (!healthy(r) || !r.result) return;
   const [ne, bi, legacy] = r.result;
-  want(ne && !ne.mp3 && !ne.mp4, '网易云歌不显示 MP3/MP4 按钮', ne);
+  want(ne && ne.mp3 && !ne.mp4, '网易云歌只显示 MP3 按钮（无 MP4）', ne);
   want(bi && bi.mp3 && bi.mp4, 'B站歌保留 MP3/MP4 按钮', bi);
   want(legacy && legacy.mp3 && legacy.mp4, '无平台前缀的旧 B 站歌保留按钮', legacy);
+}
+
+// =====================================================================
+// 9. 网易云下载（MP3 直链转发）
+// =====================================================================
+async function testNeteaseDownload() {
+  group('downloads 网易云MP3下载');
+  const initJs = `
+    (() => {
+      window.__xhrUrls = [];
+      const origOpen = XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.open = function(method, url) {
+        window.__xhrUrls.push(String(url));
+        this.__isDownload = String(url).indexOf('/api/download') !== -1;
+        return origOpen.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.send = function() {
+        if (this.__isDownload) {
+          // 不真发请求：模拟一个失败的 JSON 响应即可（断言只看 URL）
+          Object.defineProperty(this, 'status', { value: 500 });
+          Object.defineProperty(this, 'response', { value: new Blob(['{"error":"stub"}'], { type: 'application/json' }) });
+          Object.defineProperty(this, 'responseType', { value: 'blob' });
+          setTimeout(() => this.onload && this.onload(), 30);
+        }
+      };
+    })();
+  `;
+  const r = await runAsync('nedl', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    // 1) 卡片按钮：netease 只有 MP3，无 MP4
+    renderSongs([
+      { id: 'netease_9', platform: 'netease', title: '夜曲', artist: '周杰伦', duration: 226, cover_url: '' },
+    ]);
+    const card = document.querySelector('#songList .song-card');
+    const btns = [...card.querySelectorAll('.action-btn')].map(b => b.textContent.trim());
+    // 2) 下载 URL：platform=netease、song_id 保留 netease_ 前缀、无 quality 参数
+    _doDownload({ id: 'netease_9', platform: 'netease', title: '夜曲', artist: '周杰伦', duration: 226, cover_url: '' }, 'mp3', '192');
+    await wait(150);
+    const dlUrl = (window.__xhrUrls || []).find(u => u.indexOf('/api/download') !== -1) || '';
+    return { btns, dlUrl };
+  })()`, initJs);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(s.btns.includes('MP3'), '网易云卡显示 MP3 按钮', s.btns);
+  want(!s.btns.includes('MP4'), '网易云卡不显示 MP4 按钮', s.btns);
+  want(/platform=netease/.test(s.dlUrl), '下载 URL 指向 netease 平台', s.dlUrl);
+  want(/song_id=netease_9/.test(s.dlUrl), 'song_id 保留 netease_ 前缀', s.dlUrl);
+  want(!/quality=/.test(s.dlUrl), '网易云下载不带音质参数（直链固定320k）', s.dlUrl);
 }
 
 // =====================================================================
@@ -628,7 +676,7 @@ const tests = { init: testInit, player: testPlayerControls, views: testViews, sc
                 'b6-media': testMediaKeys, 'b6-ab': testABLoop, 'b6-gain': testGainAndViz, 'b6-fade': testFade,
                 downloads: testDownloadRecords, 'dl-quality': testDownloadQuality, 'b6-stress': testFadeStress,
                 'src-badge': testSourceBadge, 'src-fallback': testFallbackNotice, 'src-toggle': testSourceToggles,
-                'dl-vis': testDownloadButtonVisibility };
+                'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload };
 const selected = Object.keys(tests).filter(k => !ONLY || k.includes(ONLY));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLY); process.exit(2); }
 
