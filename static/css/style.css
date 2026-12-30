@@ -395,47 +395,91 @@ img { display: block; }
 }
 .lyric-line.active { color: var(--text); }
 
-/* 播放队列 */
+/* 播放队列：右侧滑出正式面板（.open 由 ui.v2.js toggleQueue 切换） */
 .queue-panel {
-  margin-top: 12px;
-  background: var(--song-card-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  display: none;
+  position: fixed;
+  top: var(--topbar-h);
+  right: 0;
+  bottom: var(--playerbar-h);
+  width: 320px;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.3);
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  transform: translateX(100%);
+  transition: transform 0.22s ease;
 }
-.queue-panel.open { display: block; }
+.queue-panel.open { transform: translateX(0); }
 .queue-header {
   padding: 10px 14px;
-  font-size: var(--fs-13);
+  font-size: var(--fs-14);
   font-weight: 600;
-  color: var(--text-dim);
+  color: var(--text);
   border-bottom: 1px solid var(--border);
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-shrink: 0;
 }
-.queue-close { cursor: pointer; display: flex; }
+.queue-title { display: flex; align-items: center; gap: 8px; }
+.queue-close { width: 32px; height: 32px; color: var(--text-dim); }
 .queue-close:hover { color: var(--text); }
+#queueList { flex: 1; overflow-y: auto; }
+.queue-empty {
+  padding: 28px 14px;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: var(--fs-13);
+}
 .queue-item {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 14px;
+  padding: 8px 10px 8px 14px;
   font-size: var(--fs-13);
   border-bottom: 1px solid var(--border);
   cursor: pointer;
 }
 .queue-item:hover { background: var(--surface-hover); }
+.queue-item.dragging { opacity: 0.45; }
 .queue-item.current { color: var(--accent); }
-.queue-item .idx { color: var(--text-dim); width: 20px; text-align: center; }
+.queue-item.current .qidx { color: var(--accent); }
+.queue-item .qidx { color: var(--text-dim); width: 20px; text-align: center; flex-shrink: 0; }
+.queue-item .qmeta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .queue-item .qtitle {
-  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.queue-item .rm { color: var(--text-dim); font-size: var(--fs-12); cursor: pointer; }
-.queue-item .rm:hover { color: #ef4444; }
+.queue-item .qartist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-12);
+  color: var(--text-dim);
+}
+.queue-item .qacts { display: flex; align-items: center; flex-shrink: 0; }
+/* 行内小按钮：视觉 28px，::after 扩到 44px 可点目标 */
+.queue-item .qbtn {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-btn);
+  color: var(--text-dim);
+  cursor: pointer;
+  padding: 0;
+}
+.queue-item .qbtn .ic { width: 15px; height: 15px; }
+.queue-item .qbtn:hover { color: var(--accent); background: var(--surface-hover); }
+.queue-item .qbtn[data-queue-remove]:hover { color: #ef4444; }
+.queue-item .qbtn::after { content: ''; position: absolute; inset: -8px; }
 
 /* 免责声明 */
 .disclaimer {
@@ -891,4 +935,6 @@ img { display: block; }
   #menuBtn[hidden] { display: flex; }
   .now-playing { width: 180px; }
   .volume-row { display: none; }
+  /* 队列面板：窄屏改为全宽滑出（仍从右侧，不产生横向滚动） */
+  .queue-panel { width: 100%; }
 }

@@ -821,6 +821,89 @@ async function testGridList() {
 }
 
 // =====================================================================
+// 12. F1 播放队列：入口按钮 / 面板开关 / 渲染 / 删除 / 排序 / 插播 / 触屏按钮
+//     （app.v8.js 已把 state 暴露到 window.state，测试直接造队列数据）
+// =====================================================================
+async function testQueue() {
+  group('queue 播放队列');
+  const r = await runAsync('queue', `(() => {
+    const out = {};
+    const panel = document.getElementById('queuePanel');
+    out.panelExists = !!panel;
+    const qbtn = document.getElementById('queueBtn');
+    out.entryBtnOk = !!(qbtn && qbtn.getAttribute('aria-label') && qbtn.querySelector('use'));
+    // 入口按钮：空队列也能开/关
+    if (qbtn) qbtn.click();
+    out.openByBtn = !!panel && panel.classList.contains('open');
+    if (qbtn) qbtn.click();
+    out.closedByBtn = !!panel && !panel.classList.contains('open');
+    // 造 3 首歌进队列，currentIndex = 0
+    window.state.queue = [
+      { id: 'bilibili_BVq1', _bvid: 'BVq1', platform: 'bilibili', title: '队列歌一', artist: '歌手甲', duration: 100, cover_url: '' },
+      { id: 'bilibili_BVq2', _bvid: 'BVq2', platform: 'bilibili', title: '队列歌二', artist: '歌手乙', duration: 100, cover_url: '' },
+      { id: 'bilibili_BVq3', _bvid: 'BVq3', platform: 'bilibili', title: '队列歌三', artist: '歌手丙', duration: 100, cover_url: '' },
+    ];
+    window.state.currentIndex = 0;
+    UIv2.toggleQueue();
+    out.openAfterToggle = !!panel && panel.classList.contains('open');
+    const titleAt = i => { const el = panel.querySelector('.queue-item[data-idx="' + i + '"] .qtitle'); return el ? el.textContent : null; };
+    out.items = panel.querySelectorAll('.queue-item').length;
+    out.firstTitle = titleAt(0);
+    const cur0 = panel.querySelector('.queue-item[data-idx="0"]');
+    out.currentMarked = !!cur0 && cur0.classList.contains('current');
+    // 删除第 2 项 → 剩 2（一、三）
+    UIv2.removeQueued(1);
+    out.itemsAfterRemove = panel.querySelectorAll('.queue-item').length;
+    out.titlesAfterRemove = [titleAt(0), titleAt(1)].join(',');
+    // 排序：moveQueued(1,0) → 首项标题互换（一 → 三）
+    const beforeMove = titleAt(0);
+    UIv2.moveQueued(1, 0);
+    out.firstAfterMove = titleAt(0);
+    out.firstSwapped = out.firstAfterMove !== beforeMove && out.firstAfterMove === '队列歌三';
+    // 插播：insertNext → 落在 currentIndex+1（DOM 与 state 一致）
+    const curAfterMove = window.state.currentIndex;
+    UIv2.insertNext({ id: 'bilibili_BVq9', _bvid: 'BVq9', platform: 'bilibili', title: '插播歌', artist: '歌手丁', duration: 100, cover_url: '' });
+    out.curAfterMove = curAfterMove;
+    out.insertIdx = curAfterMove + 1;
+    out.insertTitle = titleAt(out.insertIdx);
+    out.insertStateTitle = (window.state.queue[out.insertIdx] || {}).title || null;
+    // 每项都有 上移/下移/移除 按钮（触屏 fallback 契约）
+    out.btnsOnAll = [...panel.querySelectorAll('.queue-item')].every(it =>
+      it.querySelector('[data-queue-up]') && it.querySelector('[data-queue-down]') && it.querySelector('[data-queue-remove]'));
+    // 行内按钮真的能删（不触发播放）
+    const rm = panel.querySelector('.queue-item[data-idx="0"] [data-queue-remove]');
+    out.removeBtnExists = !!rm;
+    if (rm) rm.click();
+    out.itemsAfterBtnRemove = panel.querySelectorAll('.queue-item').length;
+    // 再 toggle 收起
+    UIv2.toggleQueue();
+    out.closedAfterToggle = !!panel && !panel.classList.contains('open');
+    // 清理：别污染后续用例
+    window.state.queue = []; window.state.currentIndex = -1;
+    return out;
+  })()`);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(s.panelExists, '#queuePanel 面板存在', s.panelExists);
+  want(s.entryBtnOk, '播放条有 #queueBtn 入口（SVG + aria-label）', s.entryBtnOk);
+  want(s.openByBtn === true, '点 #queueBtn 打开面板', s.openByBtn);
+  want(s.closedByBtn === true, '再点 #queueBtn 收起面板', s.closedByBtn);
+  want(s.openAfterToggle === true, 'toggleQueue 后 #queuePanel.open', s.openAfterToggle);
+  want(s.items === 3, '队列 3 首歌 → 3 个 .queue-item', s.items);
+  want(s.firstTitle === '队列歌一', '首项渲染队列第一首标题', s.firstTitle);
+  want(s.currentMarked === true, 'currentIndex 对应项标 .current', s.currentMarked);
+  want(s.itemsAfterRemove === 2, 'removeQueued(1) 后剩 2 项', s.itemsAfterRemove);
+  want(s.titlesAfterRemove === '队列歌一,队列歌三', '删除后剩余项正确（一、三）', s.titlesAfterRemove);
+  want(s.firstSwapped === true, 'moveQueued(1,0) 后首项标题互换', { after: s.firstAfterMove });
+  want(s.insertTitle === '插播歌' && s.insertStateTitle === '插播歌',
+       'insertNext 落在 currentIndex+1（currentIndex=' + s.curAfterMove + ' → data-idx=' + s.insertIdx + '）',
+       { dom: s.insertTitle, state: s.insertStateTitle });
+  want(s.btnsOnAll === true, '每项都有 上移/下移/移除 按钮（触屏 fallback）', s.btnsOnAll);
+  want(s.removeBtnExists === true && s.itemsAfterBtnRemove === 2, '点 [data-queue-remove] 能删一项', { btn: s.removeBtnExists, after: s.itemsAfterBtnRemove });
+  want(s.closedAfterToggle === true, '再 toggleQueue 收起面板', s.closedAfterToggle);
+}
+
+// =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
@@ -828,7 +911,7 @@ const tests = { init: testInit, player: testPlayerControls, accent: testAccent, 
                 downloads: testDownloadRecords, 'dl-quality': testDownloadQuality, 'b6-stress': testFadeStress,
                 'src-badge': testSourceBadge, 'src-fallback': testFallbackNotice, 'src-toggle': testSourceToggles,
                 'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,
-                songmenu: testSongMenu, gridlist: testGridList };
+                songmenu: testSongMenu, gridlist: testGridList, queue: testQueue };
 const selected = Object.keys(tests).filter(k => !ONLYS.length || ONLYS.some(o => k.includes(o)));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLYS.join(' ')); process.exit(2); }
 

@@ -45,6 +45,8 @@
     <symbol id="i-repeat-one" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><path d="M3 3h8v8H3V3zm10 0h8v8h-8V3zM3 13h8v8H3v-8zm10 0h8v8h-8v-8z"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 7l7 8H5z"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 17l-7-8h14z"/></symbol>
   </svg>
 
   <!-- 顶栏：菜单 + logo + 搜索 + 设置 -->
@@ -119,11 +121,11 @@
         <p>输入关键词开始搜索</p>
       </div>
     </div>
-    <!-- 播放队列 -->
-    <div class="queue-panel" id="queuePanel">
+    <!-- 播放队列（F1：右侧滑出面板，渲染/开关由 ui.v2.js 接管） -->
+    <div class="queue-panel" id="queuePanel" aria-label="播放队列">
       <div class="queue-header">
-        <span>🎵 接下来播放</span>
-        <span class="queue-close" onclick="document.getElementById('queuePanel').classList.remove('open')"><svg class="ic"><use href="#i-close"/></svg></span>
+        <span class="queue-title"><svg class="ic"><use href="#i-list"/></svg><span>播放队列</span></span>
+        <button class="queue-close icon-btn" id="queueCloseBtn" aria-label="关闭队列" title="关闭队列"><svg class="ic"><use href="#i-close"/></svg></button>
       </div>
       <div id="queueList"></div>
     </div>
@@ -170,6 +172,7 @@
           <input class="volume-slider" type="range" id="volumeSlider" min="0" max="100" value="80" />
         </div>
         <button class="icon-btn" id="moreBtn" aria-label="更多控制" title="更多控制"><svg class="ic"><use href="#i-more"/></svg></button>
+        <button class="icon-btn" id="queueBtn" aria-label="播放队列" title="播放队列"><svg class="ic"><use href="#i-list"/></svg></button>
         <button class="icon-btn" id="miniToggle" aria-label="迷你模式" title="迷你模式"><svg class="ic"><use href="#i-minimize"/></svg></button>
         <button class="icon-btn" id="npExpand" aria-label="正在播放" title="正在播放"><svg class="ic"><use href="#i-expand"/></svg></button>
       </div>

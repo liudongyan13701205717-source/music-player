@@ -22,6 +22,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       _currentRenderSongs: null,
       _searched: false
     };
+    window.state = state;  // F1: expose queue/currentIndex for ui.v2.js and frontend tests
     const audio = document.getElementById('audio');
     audio.preload = 'auto';
     // 预缓冲优化: 减少缓冲延迟，实现秒播
@@ -542,6 +543,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       if (i < 0 || i >= state.queue.length) return;
       state.currentIndex = i;
       playSong(state.queue[i]);
+      if (window.UIv2 && typeof UIv2.renderQueue === 'function') { UIv2.renderQueue(); }
     }
     function playSong(song) {
       // 闃叉骞跺彂鎾斁锛氭爣璁版鍦ㄥ姞杞戒腑
@@ -670,7 +672,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
         if (vizArtist) vizArtist.textContent = song.artist || '';
         if (vizCover) { vizCover.src = fixCoverUrl(song.cover_url); vizCover.style.display = 'block'; }
 
-        updateQueuePanel();
+        if (window.UIv2 && typeof UIv2.renderQueue === 'function') { UIv2.renderQueue(); }
         localStorage.setItem('music_queue', JSON.stringify(state.queue));
       }).catch(function(e) {
         state.playing = false;

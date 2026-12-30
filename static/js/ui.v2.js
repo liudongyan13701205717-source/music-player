@@ -37,17 +37,18 @@
     else openPop(popId);
   }
 
-  // 点击弹层 / 开关按钮之外的区域关闭所有弹层（含歌曲 ⋯ 菜单）
+  // 点击弹层 / 开关按钮之外的区域关闭所有弹层（含歌曲 ⋯ 菜单、队列面板）
   document.addEventListener('click', function (e) {
     if (e.target && e.target.closest &&
-        e.target.closest('#settingsPop, #playerMorePop, #settingsBtn, #moreBtn, #songMenu, .song-menu-btn')) return;
+        e.target.closest('#settingsPop, #playerMorePop, #settingsBtn, #moreBtn, #songMenu, .song-menu-btn, #queueBtn, #queuePanel')) return;
     closePops();
     closeSongMenu();
+    closeQueue();
   });
 
   // Escape 关闭
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') { closePops(); closeSongMenu(); }
+    if (e.key === 'Escape') { closePops(); closeSongMenu(); closeQueue(); }
   });
 
   // A-B 控件（btnABLoop/btnSetA/btnSetB）点击时先展开更多弹层，
@@ -143,7 +144,7 @@
     if (action === 'download-mp3' && typeof window.downloadSong === 'function') window.downloadSong(song, 'mp3');
     else if (action === 'download-mp4' && typeof window.downloadSong === 'function') window.downloadSong(song, 'mp4');
     else if (action === 'info' && typeof window.showSongInfo === 'function') window.showSongInfo(song);
-    else if (action === 'insert-next') UIv2.insertNext();
+    else if (action === 'insert-next') UIv2.insertNext(song);
     else if (action === 'playlist' && typeof window.addSongToPlaylist === 'function') {
       window.addSongToPlaylist({ id: song._bvid ? 'bilibili_' + song._bvid : song.id, title: song.title || '', artist: song.artist || '', cover_url: song.cover_url || '', duration: song.duration || 0 });
     }
@@ -197,6 +198,191 @@
     if (el) el.addEventListener('click', flipPanel);
   });
 
+  // ===== F1 播放队列面板 =====
+  // 直接渲染 window.state.queue（additive：只读展示 + 行内增删排序，不改播放逻辑）。
+  // data-idx = state.queue 里的真实下标；currentIndex 对应项标 .current。
+  // 桌面端 HTML5 draggable 拖拽排序；移动端用每行的 上移/下移 按钮 fallback。
+  function isQueueOpen() {
+    var p = document.getElementById('queuePanel');
+    return !!p && p.classList.contains('open');
+  }
+
+  function renderQueue() {
+    var list = document.getElementById('queueList');
+    if (!list) return;
+    var st = window.state || {};
+    var queue = Array.isArray(st.queue) ? st.queue : [];
+    var cur = (typeof st.currentIndex === 'number') ? st.currentIndex : -1;
+    list.textContent = '';
+    if (!queue.length) {
+      var empty = document.createElement('div');
+      empty.className = 'queue-empty';
+      empty.textContent = '队列为空，播放一首歌试试';
+      list.appendChild(empty);
+      return;
+    }
+    queue.forEach(function (song, i) {
+      var item = document.createElement('div');
+      item.className = 'queue-item' + (i === cur ? ' current' : '');
+      item.setAttribute('data-idx', String(i));
+      item.setAttribute('draggable', 'true');
+      var no = document.createElement('span');
+      no.className = 'qidx';
+      no.textContent = String(i + 1);
+      var meta = document.createElement('span');
+      meta.className = 'qmeta';
+      var title = document.createElement('span');
+      title.className = 'qtitle';
+      title.textContent = song.title || '未知';
+      var artist = document.createElement('span');
+      artist.className = 'qartist';
+      artist.textContent = song.artist || '';
+      meta.appendChild(title);
+      meta.appendChild(artist);
+      var acts = document.createElement('span');
+      acts.className = 'qacts';
+      [['data-queue-up', '#i-up', '上移'],
+       ['data-queue-down', '#i-down', '下移'],
+       ['data-queue-remove', '#i-close', '移出队列']].forEach(function (def) {
+        var b = document.createElement('button');
+        b.className = 'qbtn';
+        b.setAttribute(def[0], '');
+        b.setAttribute('aria-label', def[2]);
+        b.setAttribute('title', def[2]);
+        b.innerHTML = '<svg class="ic"><use href="' + def[1] + '"/></svg>';
+        acts.appendChild(b);
+      });
+      item.appendChild(no);
+      item.appendChild(meta);
+      item.appendChild(acts);
+      list.appendChild(item);
+    });
+  }
+
+  function openQueue() {
+    var p = document.getElementById('queuePanel');
+    if (!p) return;
+    renderQueue();
+    p.classList.add('open');
+    closePops();
+    closeSongMenu();
+  }
+
+  function closeQueue() {
+    var p = document.getElementById('queuePanel');
+    if (p) p.classList.remove('open');
+  }
+
+  function toggleQueue() {
+    if (isQueueOpen()) closeQueue();
+    else openQueue();
+  }
+
+  function persistQueue() {
+    try {
+      var st = window.state;
+      if (st && Array.isArray(st.queue)) localStorage.setItem('music_queue', JSON.stringify(st.queue));
+    } catch (e) {}
+  }
+
+  // 插到当前播放项之后（未播放时插到队首）；返回插入下标
+  function insertNext(song) {
+    if (!song) return -1;
+    var st = window.state;
+    if (!st || !Array.isArray(st.queue)) return -1;
+    var at = (typeof st.currentIndex === 'number' && st.currentIndex >= 0) ? st.currentIndex + 1 : 0;
+    st.queue.splice(at, 0, song);
+    renderQueue();
+    persistQueue();
+    if (typeof window.showToast === 'function') window.showToast('已插入下一首：' + (song.title || '未知'));
+    return at;
+  }
+
+  // 从队列移除；currentIndex 在被移除项之前则前移，正好是被移除项则指向前一项（不打断当前播放）
+  function removeQueued(i) {
+    var st = window.state;
+    if (!st || !Array.isArray(st.queue)) return;
+    i = Number(i);
+    if (!(i >= 0) || i >= st.queue.length) return;
+    st.queue.splice(i, 1);
+    if (typeof st.currentIndex === 'number') {
+      if (i < st.currentIndex) st.currentIndex -= 1;
+      else if (i === st.currentIndex) st.currentIndex = Math.min(i - 1, st.queue.length - 1);
+    }
+    renderQueue();
+    persistQueue();
+  }
+
+  // 队列内排序（含 currentIndex 跟随）；越界自动收敛到有效区间
+  function moveQueued(from, to) {
+    var st = window.state;
+    if (!st || !Array.isArray(st.queue)) return;
+    from = Number(from); to = Number(to);
+    if (!(from >= 0) || from >= st.queue.length) return;
+    if (!(to >= 0)) to = 0;
+    if (to > st.queue.length - 1) to = st.queue.length - 1;
+    if (from === to) return;
+    var moved = st.queue.splice(from, 1)[0];
+    st.queue.splice(to, 0, moved);
+    var cur = st.currentIndex;
+    if (typeof cur === 'number') {
+      if (cur === from) st.currentIndex = to;
+      else if (from < cur && to >= cur) st.currentIndex = cur - 1;
+      else if (from > cur && to <= cur) st.currentIndex = cur + 1;
+    }
+    renderQueue();
+    persistQueue();
+  }
+
+  // 列表交互：点行播放 / 行内按钮增删排序 / HTML5 拖拽排序（事件委托）
+  var queueListEl = document.getElementById('queueList');
+  if (queueListEl) {
+    queueListEl.addEventListener('click', function (e) {
+      // 行内交互期间 renderQueue 会重建列表（原 target 脱离文档），
+      // 事件不得再冒泡到 document 的“点击外部关闭”处理器，否则面板被误关。
+      e.stopPropagation();
+      if (!e.target || !e.target.closest) return;
+      var btn = e.target.closest('[data-queue-remove], [data-queue-up], [data-queue-down]');
+      var item = e.target.closest('.queue-item');
+      if (!item) return;
+      var idx = Number(item.getAttribute('data-idx'));
+      if (btn) {
+        if (btn.hasAttribute('data-queue-remove')) UIv2.removeQueued(idx);
+        else if (btn.hasAttribute('data-queue-up')) UIv2.moveQueued(idx, idx - 1);
+        else UIv2.moveQueued(idx, idx + 1);
+        return;
+      }
+      if (typeof window.playAtIndex === 'function') window.playAtIndex(idx);
+    });
+    var dragFrom = -1;
+    queueListEl.addEventListener('dragstart', function (e) {
+      var item = e.target && e.target.closest ? e.target.closest('.queue-item') : null;
+      if (!item) return;
+      dragFrom = Number(item.getAttribute('data-idx'));
+      item.classList.add('dragging');
+      if (e.dataTransfer) e.dataTransfer.setData('text/plain', String(dragFrom));
+    });
+    queueListEl.addEventListener('dragend', function (e) {
+      var item = e.target && e.target.closest ? e.target.closest('.queue-item') : null;
+      if (item) item.classList.remove('dragging');
+      dragFrom = -1;
+    });
+    queueListEl.addEventListener('dragover', function (e) { e.preventDefault(); });
+    queueListEl.addEventListener('drop', function (e) {
+      e.preventDefault();
+      var item = e.target && e.target.closest ? e.target.closest('.queue-item') : null;
+      if (!item || dragFrom < 0) return;
+      UIv2.moveQueued(dragFrom, Number(item.getAttribute('data-idx')));
+      dragFrom = -1;
+    });
+  }
+
+  // 面板关闭按钮 + 播放条入口按钮
+  var queueCloseEl = document.getElementById('queueCloseBtn');
+  if (queueCloseEl) queueCloseEl.addEventListener('click', closeQueue);
+  var queueBtnEl = document.getElementById('queueBtn');
+  if (queueBtnEl) queueBtnEl.addEventListener('click', toggleQueue);
+
   window.UIv2 = {
     toggleSettings: toggleSettings,
     openPop: openPop,
@@ -204,7 +390,12 @@
     openSongMenu: openSongMenu,
     closeSongMenu: closeSongMenu,
     toggleGrid: toggleGrid,
-    // Task 3 接管真实实现；本任务先留空壳，菜单点击安全 no-op
-    insertNext: function () {}
+    toggleQueue: toggleQueue,
+    openQueue: openQueue,
+    closeQueue: closeQueue,
+    renderQueue: renderQueue,
+    insertNext: insertNext,
+    removeQueued: removeQueued,
+    moveQueued: moveQueued
   };
 })();
