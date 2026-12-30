@@ -904,6 +904,88 @@ async function testQueue() {
 }
 
 // =====================================================================
+// playlatch: playSong 的 state.playing 闩锁必须在成功播放后释放，
+// 否则第二首歌、btnNext/btnPrev、队列点击、ended 自动连播全部被 550 行挡住。
+// 探针按真实浏览器路径走：每次成功 playSong 后手动派发 canplay（流真正加载完成时浏览器必发），
+// 排除"stub 下 canplay 永不触发"的假象。
+// =====================================================================
+async function testPlayLatch() {
+  group('playlatch 播放闩锁');
+  const initJs = `
+    (() => {
+      window.__played = [];
+      const origFetch = window.fetch;
+      window.fetch = function(u, o) {
+        const url = String(u);
+        if (url.indexOf('/api/player/url') !== -1) {
+          const song = JSON.parse(o.body).song;
+          window.__played.push(song.id);
+          return Promise.resolve(new Response(JSON.stringify({ url: '/api/stream/netease?id=' + song.id }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        if (url.indexOf('/api/stream/') !== -1) {
+          // 最小合法 WAV：44 字节头 + 8000 样本静音
+          const buf = new Uint8Array(44 + 8000);const dv = new DataView(buf.buffer);
+          const w = (o, v) => dv.setUint16(o, v, true), dw = (o, v) => dv.setUint32(o, v, true);
+          buf.set([0x52,0x49,0x46,0x46], 0); dw(4, 36 + 8000); buf.set([0x57,0x41,0x56,0x45], 8);
+          buf.set([0x66,0x6d,0x74,0x20], 12); dw(16, 16); w(20, 1); w(22, 1); dw(24, 8000); dw(28, 8000); w(32, 1); w(34, 8);
+          buf.set([0x64,0x61,0x74,0x61], 36); dw(40, 8000);
+          return Promise.resolve(new Response(buf, { status: 200, headers: { 'Content-Type': 'audio/wav' } }));
+        }
+        return origFetch.apply(this, arguments);
+      };
+      // 媒体元素的资源加载不走 window.fetch；拦截 src setter，避免它真的去请求流
+      (() => {
+        const proto = HTMLMediaElement.prototype;
+        const store = new WeakMap();
+        Object.defineProperty(proto, 'src', {
+          configurable: true,
+          get() { return store.has(this) ? store.get(this) : ''; },
+          set(v) { store.set(this, String(v)); },
+        });
+      })();
+      HTMLMediaElement.prototype.play = function() { this.dispatchEvent(new Event('play')); return Promise.resolve(); };
+      HTMLMediaElement.prototype.load = function() {};
+      // 模拟真实浏览器：流加载完成后派发 canplay（app.v8.js 的成功路径监听它）
+      window.__fireCanplay = function() { document.getElementById('audio').dispatchEvent(new Event('canplay')); };
+    })();
+  `;
+  const r = await runAsync('playlatch', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const songA = { id: 'latchA', platform: 'netease', title: 'latch-song-a', artist: 'a', duration: 100, cover_url: '' };
+    const songB = { id: 'latchB', platform: 'netease', title: 'latch-song-b', artist: 'b', duration: 100, cover_url: '' };
+    const out = {};
+    // 第一首：真实成功路径 —— fetch 成功、src 已设、浏览器派发 canplay
+    playSong(songA);
+    await wait(400);
+    out.first = { nowTitle: document.getElementById('nowTitle').textContent, src: document.getElementById('audio').src };
+    window.__fireCanplay();
+    await wait(100);
+    // 第二首：不应被 state.playing 闩锁挡住
+    playSong(songB);
+    await wait(400);
+    out.second = { nowTitle: document.getElementById('nowTitle').textContent, src: document.getElementById('audio').src };
+    window.__fireCanplay();
+    await wait(100);
+    // 自动连播：ended → playNext → 队列下一首
+    window.state.queue = [songA, songB];
+    window.state.currentIndex = 0;
+    document.getElementById('audio').dispatchEvent(new Event('ended'));
+    await wait(400);
+    out.afterEnded = { nowTitle: document.getElementById('nowTitle').textContent, currentIndex: window.state.currentIndex, playing: window.state.playing };
+    // 清理：别污染后续用例
+    window.state.queue = []; window.state.currentIndex = -1;
+    return out;
+  })()`, initJs);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(/latch-song-a/.test(s.first.nowTitle), '第一首正常播放（nowTitle=latch-song-a）', s.first);
+  want(/latch-song-b/.test(s.second.nowTitle), '成功播放一首后第二首不被闩锁挡住（nowTitle=latch-song-b）', s.second);
+  want(/id=latchB/.test(s.second.src), '第二首的 src 已切换到 latchB 的流', s.second);
+  want(s.afterEnded.currentIndex === 1 && /latch-song-b/.test(s.afterEnded.nowTitle),
+       'ended 自动连播真正切到下一首（currentIndex=1 且 nowTitle=latch-song-b）', s.afterEnded);
+}
+
+// =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
@@ -911,7 +993,7 @@ const tests = { init: testInit, player: testPlayerControls, accent: testAccent, 
                 downloads: testDownloadRecords, 'dl-quality': testDownloadQuality, 'b6-stress': testFadeStress,
                 'src-badge': testSourceBadge, 'src-fallback': testFallbackNotice, 'src-toggle': testSourceToggles,
                 'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,
-                songmenu: testSongMenu, gridlist: testGridList, queue: testQueue };
+                songmenu: testSongMenu, gridlist: testGridList, queue: testQueue, playlatch: testPlayLatch };
 const selected = Object.keys(tests).filter(k => !ONLYS.length || ONLYS.some(o => k.includes(o)));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLYS.join(' ')); process.exit(2); }
 

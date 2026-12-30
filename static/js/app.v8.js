@@ -636,6 +636,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
         }, 30000);
         audio.addEventListener('canplay', function handler() {
           clearTimeout(playTimeout);
+          // release the loading latch: a stream that actually loaded must not block the next play request
+          state.playing = false;
           try { audio.play(); } catch(e) {}
           audio.removeEventListener('canplay', handler);
         }, { once: true });
