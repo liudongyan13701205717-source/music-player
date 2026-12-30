@@ -447,6 +447,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       songs.forEach((song, i) => {
         const card = document.createElement('div');
         card.className = 'song-card';
+        card.setAttribute('data-song-idx', String(i));
         // 澶氶€夋ā寮忥細宸︿晶澶嶉€夋
         if (state.multiSelectMode) {
           var sidCheck = song._bvid || song.id || '';
@@ -489,22 +490,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
         };
         actions.appendChild(playBtn);
         // 下载支持 B 站源（MP3/MP4）与网易云（仅 MP3）；其他平台不显示按钮
-        if (_downloadsEnabled && (!song.platform || song.platform === 'bilibili' || song.platform === 'netease' || song.platform === 'migu')) {
-          const dlMP3Btn = document.createElement('button');
-          dlMP3Btn.className = 'action-btn';
-          dlMP3Btn.textContent = 'MP3';
-          dlMP3Btn.onclick = () => downloadSong(song, 'mp3');
-          dlMP3Btn.style.display = state.multiSelectMode ? 'none' : '';
-          actions.appendChild(dlMP3Btn);
-          if (!song.platform || song.platform === 'bilibili') {
-            const dlMP4Btn = document.createElement('button');
-            dlMP4Btn.className = 'action-btn';
-            dlMP4Btn.textContent = 'MP4';
-            dlMP4Btn.style.display = state.multiSelectMode ? 'none' : '';
-            dlMP4Btn.onclick = () => downloadSong(song, 'mp4');
-            actions.appendChild(dlMP4Btn);
-          }
-        }
+        // F2: 下载入口移入行内 ⋯ 菜单（UIv2.openSongMenu）
         const favBtn = document.createElement('button');
         favBtn.className = 'action-btn';
         const isFav = song.favorited;
@@ -513,18 +499,16 @@ window.__APP_VERSION = "20260606-commercial-polish";
         favBtn.onclick = () => toggleFavorite(song, favBtn);
         actions.appendChild(favBtn);
         const infoBtn = document.createElement('button');
-        infoBtn.className = 'action-btn';
-        infoBtn.textContent = 'ℹ️';
-        infoBtn.title = '歌曲信息';
-        infoBtn.onclick = (e) => { e.stopPropagation(); showSongInfo(song); };
+        infoBtn.className = 'song-menu-btn';
+        infoBtn.setAttribute('aria-label', '更多操作');
+        infoBtn.setAttribute('title', '更多操作');
+        infoBtn.innerHTML = '<svg class="ic"><use href="#i-more"/></svg>';
         infoBtn.style.display = state.multiSelectMode ? 'none' : '';
+        infoBtn.onclick = (e) => {
+          e.stopPropagation();
+          if (window.UIv2 && typeof UIv2.openSongMenu === 'function') UIv2.openSongMenu(song, infoBtn);
+        };
         actions.appendChild(infoBtn);
-        const plBtn = document.createElement('button');
-        plBtn.className = 'action-btn';
-        plBtn.textContent = '📁 歌单';
-        plBtn.onclick = () => addSongToPlaylist({ id: song._bvid ? 'bilibili_' + song._bvid : song.id, title: song.title || '', artist: song.artist || '', cover_url: song.cover_url || '', duration: song.duration || 0 });
-        plBtn.style.display = state.multiSelectMode ? 'none' : '';
-        actions.appendChild(plBtn);
         card.appendChild(actions);
     // 澶氶€夋ā寮忎笅鐐瑰嚮鍗＄墖鍒囨崲閫夋嫨
         if (state.multiSelectMode) {

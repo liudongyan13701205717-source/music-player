@@ -17,7 +17,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const SHOTS = path.join(__dirname, 'shots');
 const PORT = 5600 + Math.floor(Math.random() * 300);
 const BASE = 'http://127.0.0.1:' + PORT + '/';
-const ONLY = process.argv[2] || ''; // 可选：只跑名字含该子串的分组，如 `node tests/frontend/run.js player`
+const ONLYS = process.argv.slice(2); // 可选：只跑名字含这些子串的分组，如 `node tests/frontend/run.js player dl-vis songmenu gridlist`
 
 fs.mkdirSync(SHOTS, { recursive: true });
 
@@ -630,10 +630,11 @@ async function testSourceToggles() {
 }
 
 // =====================================================================
-// 8. 下载按钮平台可见性（B站 MP3+MP4；网易云仅 MP3；其他平台无按钮）
+// 8. 下载菜单平台可见性（B站 MP3+MP4；网易云仅 MP3；其他平台无下载项）
+//    v2：卡片行内只留 播放/收藏/⋯ 三按钮，MP3/MP4 断言平移到 ⋯ 菜单项
 // =====================================================================
 async function testDownloadButtonVisibility() {
-  group('downloads 非B站歌隐藏下载按钮');
+  group('dl-vis 非B站歌隐藏下载菜单项');
   const r = await runAsync('dl-vis', `(() => {
     renderSongs([
       { id: 'netease_1', platform: 'netease', title: '网歌', artist: '网歌手', duration: 200, cover_url: '' },
@@ -641,16 +642,22 @@ async function testDownloadButtonVisibility() {
       { id: 'BVnoPrefix', title: '旧B歌', artist: 'UP主', duration: 200, cover_url: '' },
     ]);
     const cards = [...document.querySelectorAll('#songList .song-card')];
-    return cards.map(c => ({
-      mp3: !!([...c.querySelectorAll('.action-btn')].find(b => b.textContent.trim() === 'MP3')),
-      mp4: !!([...c.querySelectorAll('.action-btn')].find(b => b.textContent.trim() === 'MP4')),
-    }));
+    return cards.map((c, i) => {
+      const mb = c.querySelector('.song-menu-btn');
+      if (!mb) return { hasMenuBtn: false, idx: c.getAttribute('data-song-idx'), acts: [], menuOpen: false };
+      mb.click();
+      const menu = document.getElementById('songMenu');
+      const acts = menu ? [...menu.querySelectorAll('.menu-item')].map(b => b.getAttribute('data-action')) : [];
+      return { hasMenuBtn: true, idx: c.getAttribute('data-song-idx'), menuOpen: !!menu && !menu.hidden, acts };
+    });
   })()`);
   if (!healthy(r) || !r.result) return;
   const [ne, bi, legacy] = r.result;
-  want(ne && ne.mp3 && !ne.mp4, '网易云歌只显示 MP3 按钮（无 MP4）', ne);
-  want(bi && bi.mp3 && bi.mp4, 'B站歌保留 MP3/MP4 按钮', bi);
-  want(legacy && legacy.mp3 && legacy.mp4, '无平台前缀的旧 B 站歌保留按钮', legacy);
+  want(ne && ne.hasMenuBtn && ne.menuOpen, '每张卡有 ⋯ 按钮，点击后菜单打开', ne);
+  want(ne && ne.idx === '0' && bi && bi.idx === '1' && legacy && legacy.idx === '2', '卡片带 data-song-idx 且与渲染顺序一致', [ne && ne.idx, bi && bi.idx, legacy && legacy.idx]);
+  want(ne && ne.acts.includes('download-mp3') && !ne.acts.includes('download-mp4'), '网易云歌菜单只有下载MP3（无下载MP4）', ne && ne.acts);
+  want(bi && bi.acts.includes('download-mp3') && bi.acts.includes('download-mp4'), 'B站歌菜单保留 MP3/MP4 两项', bi && bi.acts);
+  want(legacy && legacy.acts.includes('download-mp3') && legacy.acts.includes('download-mp4'), '无平台前缀的旧 B 站歌保留两项', legacy && legacy.acts);
 }
 
 // =====================================================================
@@ -680,25 +687,119 @@ async function testNeteaseDownload() {
   `;
   const r = await runAsync('nedl', `(async () => {
     const wait = ms => new Promise(r => setTimeout(r, ms));
-    // 1) 卡片按钮：netease 只有 MP3，无 MP4
+    // 1) ⋯ 菜单项：netease 只有 download-mp3，无 download-mp4
     renderSongs([
       { id: 'netease_9', platform: 'netease', title: '夜曲', artist: '周杰伦', duration: 226, cover_url: '' },
     ]);
     const card = document.querySelector('#songList .song-card');
-    const btns = [...card.querySelectorAll('.action-btn')].map(b => b.textContent.trim());
+    card.querySelector('.song-menu-btn').click();
+    const menu = document.getElementById('songMenu');
+    const acts = menu ? [...menu.querySelectorAll('.menu-item')].map(b => b.getAttribute('data-action')) : [];
     // 2) 下载 URL：platform=netease、song_id 保留 netease_ 前缀、无 quality 参数
     _doDownload({ id: 'netease_9', platform: 'netease', title: '夜曲', artist: '周杰伦', duration: 226, cover_url: '' }, 'mp3', '192');
     await wait(150);
     const dlUrl = (window.__xhrUrls || []).find(u => u.indexOf('/api/download') !== -1) || '';
-    return { btns, dlUrl };
+    return { acts, dlUrl };
   })()`, initJs);
   if (!healthy(r) || !r.result) return;
   const s = r.result;
-  want(s.btns.includes('MP3'), '网易云卡显示 MP3 按钮', s.btns);
-  want(!s.btns.includes('MP4'), '网易云卡不显示 MP4 按钮', s.btns);
+  want(s.acts.includes('download-mp3'), '网易云卡⋯菜单显示下载MP3项', s.acts);
+  want(!s.acts.includes('download-mp4'), '网易云卡⋯菜单不显示下载MP4项', s.acts);
   want(/platform=netease/.test(s.dlUrl), '下载 URL 指向 netease 平台', s.dlUrl);
   want(/song_id=netease_9/.test(s.dlUrl), 'song_id 保留 netease_ 前缀', s.dlUrl);
   want(!/quality=/.test(s.dlUrl), '网易云下载不带音质参数（直链固定320k）', s.dlUrl);
+}
+
+// =====================================================================
+// 10. F2 歌曲 ⋯ 菜单：每卡菜单按钮、平台相关菜单项、开关行为、动作分发
+// =====================================================================
+async function testSongMenu() {
+  group('songmenu 歌曲⋯菜单');
+  const r = await runAsync('songmenu', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    renderSongs(${JSON.stringify([NETEASE_SONG, BILIBILI_SONG])});
+    const cards = [...document.querySelectorAll('#songList .song-card')];
+    const out = { menuBtns: cards.map(c => !!c.querySelector('.song-menu-btn')) };
+    const menu = document.getElementById('songMenu');
+    if (!menu || !cards.length) return out;
+    // 网易云：打开 → download-mp3 有、download-mp4 无
+    cards[0].querySelector('.song-menu-btn').click();
+    out.neOpen = !menu.hidden;
+    out.neActs = [...menu.querySelectorAll('.menu-item')].map(b => b.getAttribute('data-action'));
+    // Escape 关闭
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    out.closedByEsc = !!menu.hidden;
+    // B站：两项都有
+    cards[1].querySelector('.song-menu-btn').click();
+    out.biActs = [...menu.querySelectorAll('.menu-item')].map(b => b.getAttribute('data-action'));
+    // 点击外部关闭
+    document.body.click();
+    out.closedByOutside = !!menu.hidden;
+    // info 菜单项 → 歌曲信息面板可见
+    cards[0].querySelector('.song-menu-btn').click();
+    const infoItem = menu.querySelector('.menu-item[data-action="info"]');
+    out.hasInfo = !!infoItem;
+    if (infoItem) infoItem.click();
+    await wait(150);
+    const panel = document.getElementById('songInfoPanel');
+    out.infoVisible = !!panel && panel.style.display === 'block';
+    if (typeof closeSongInfo === 'function') closeSongInfo();
+    // insert-next：点击不抛错（本任务为空实现）
+    cards[0].querySelector('.song-menu-btn').click();
+    const insItem = menu.querySelector('.menu-item[data-action="insert-next"]');
+    out.hasInsertNext = !!insItem;
+    if (insItem) insItem.click();
+    out.insertNextIsFn = typeof (window.UIv2 || {}).insertNext === 'function';
+    await wait(50);
+    return out;
+  })()`);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  if (s.menuBtns === undefined) { want(false, 'songMenu 骨架存在', s); return; }
+  if (!s.neActs) { want(false, 'songMenu 骨架存在且可打开', s); return; }
+  want(s.menuBtns.length === 2 && s.menuBtns.every(Boolean), '每张歌曲卡都有 ⋯ 菜单按钮', s.menuBtns);
+  want(s.neOpen === true, '点击 ⋯ 后 #songMenu 打开', s.neOpen);
+  want(s.neActs.includes('download-mp3') && !s.neActs.includes('download-mp4'), '网易云歌菜单：下载MP3 存在、下载MP4 不存在', s.neActs);
+  want(s.closedByEsc === true, 'Escape 关闭菜单', s.closedByEsc);
+  want(s.biActs.includes('download-mp3') && s.biActs.includes('download-mp4'), 'B站歌菜单：下载MP3/MP4 都存在', s.biActs);
+  want(s.closedByOutside === true, '点击外部关闭菜单', s.closedByOutside);
+  want(s.hasInfo && s.infoVisible === true, 'info 菜单项点击后歌曲信息面板可见', { hasInfo: s.hasInfo, infoVisible: s.infoVisible });
+  want(s.hasInsertNext && s.insertNextIsFn, 'insert-next 菜单项存在且可安全点击（UIv2.insertNext 为函数）', { hasInsertNext: s.hasInsertNext, insertNextIsFn: s.insertNextIsFn });
+}
+
+// =====================================================================
+// 11. 网格/列表双模式：toggleGrid、localStorage 持久化、顶栏切换按钮
+// =====================================================================
+async function testGridList() {
+  group('gridlist 网格/列表切换');
+  const r = await runAsync('gridlist', `(() => {
+    renderSongs(${JSON.stringify([BILIBILI_SONG])});
+    const list = document.getElementById('songList');
+    const out = { before: list.classList.contains('grid'),
+                  toggleBtn: !!document.getElementById('viewToggleGrid') };
+    UIv2.toggleGrid();
+    out.afterGrid = list.classList.contains('grid');
+    out.stored = localStorage.getItem('music_view_mode');
+    UIv2.toggleGrid();
+    out.afterList = list.classList.contains('grid');
+    out.storedAfter = localStorage.getItem('music_view_mode');
+    // 清理，避免影响后续用例
+    localStorage.removeItem('music_view_mode');
+    return out;
+  })()`);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(s.before === false, '默认列表模式（无 grid class）', s.before);
+  want(s.toggleBtn, '#viewToggleGrid 切换按钮存在且未被隐藏', s.toggleBtn);
+  want(s.afterGrid === true && s.stored === 'grid', 'toggleGrid → #songList 含 grid 且 localStorage 记为 grid', { afterGrid: s.afterGrid, stored: s.stored });
+  want(s.afterList === false && (s.storedAfter === 'list' || s.storedAfter === null), '再切回列表：class 与 localStorage 反转', { afterList: s.afterList, storedAfter: s.storedAfter });
+
+  // 持久化：新开页面，页面脚本之前写入 grid → 加载后自动恢复网格模式
+  const r2 = await runAsync('gridpersist', `(() => ({
+    gridOnLoad: document.getElementById('songList').classList.contains('grid'),
+  }))()`, `try { localStorage.setItem('music_view_mode', 'grid'); } catch (e) {}`);
+  if (!healthy(r2) || !r2.result) return;
+  want(r2.result.gridOnLoad === true, '刷新后网格模式保持（localStorage 持久化生效）', r2.result);
 }
 
 // =====================================================================
@@ -708,9 +809,10 @@ const tests = { init: testInit, player: testPlayerControls, accent: testAccent, 
                 'b6-media': testMediaKeys, 'b6-ab': testABLoop, 'b6-gain': testGainAndViz, 'b6-fade': testFade,
                 downloads: testDownloadRecords, 'dl-quality': testDownloadQuality, 'b6-stress': testFadeStress,
                 'src-badge': testSourceBadge, 'src-fallback': testFallbackNotice, 'src-toggle': testSourceToggles,
-                'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload };
-const selected = Object.keys(tests).filter(k => !ONLY || k.includes(ONLY));
-if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLY); process.exit(2); }
+                'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,
+                songmenu: testSongMenu, gridlist: testGridList };
+const selected = Object.keys(tests).filter(k => !ONLYS.length || ONLYS.some(o => k.includes(o)));
+if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLYS.join(' ')); process.exit(2); }
 
 // 拉起临时服务（独立临时库，不碰真实数据）
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'music_fe_db_'));

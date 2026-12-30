@@ -777,6 +777,88 @@ img { display: block; }
   font-variant-numeric: tabular-nums;
 }
 
+/* ============ F2 歌曲行内 ⋯ 菜单 ============ */
+.song-menu-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-btn);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.15s, color 0.15s;
+}
+.song-menu-btn:hover { background: var(--surface-hover); color: var(--text); }
+.song-menu-btn .ic { width: 16px; height: 16px; }
+
+.song-menu {
+  width: 200px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 12px;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-btn);
+  color: var(--text);
+  font-size: var(--fs-14);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.menu-item:hover { background: var(--surface-hover); color: var(--accent); }
+.menu-item .ic { width: 16px; height: 16px; color: var(--text-dim); flex-shrink: 0; }
+.menu-item:hover .ic { color: var(--accent); }
+
+/* 移动端：底部动作面板（JS 加 .mobile 类，!important 覆盖桌面锚定的内联 left/top） */
+.song-menu.mobile {
+  top: auto !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100%;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  padding: 10px 10px calc(12px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.4);
+}
+.song-menu.mobile .menu-item { min-height: 44px; }
+
+/* ============ 网格模式（#songList.grid = 封面卡片网格） ============ */
+.song-list.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 12px;
+  align-content: start;
+}
+.song-list.grid > :not(.song-card) { grid-column: 1 / -1; }  /* 多选工具条 / 空状态占满整行 */
+.song-list.grid .song-card {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px;
+}
+.song-list.grid .song-cover {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--radius-btn);
+}
+.song-list.grid .song-actions { justify-content: space-between; }
+.song-list.grid .song-menu-btn { width: 36px; height: 36px; }  /* 44px 触达目标：卡片内点击区域随卡片拉伸 */
+
 /* ============ 通知 ============ */
 .toast {
   position: fixed;
