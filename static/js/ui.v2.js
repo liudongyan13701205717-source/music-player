@@ -383,6 +383,127 @@
   var queueBtnEl = document.getElementById('queueBtn');
   if (queueBtnEl) queueBtnEl.addEventListener('click', toggleQueue);
 
+  // ===== F7 继续听行 =====
+  // 数据来自 GET /api/my/music（recent + top_artists，设备分桶由 app.v8.js 的 apiFetch 带 X-Device-Id）。
+  // 每个会话只拉取一次并缓存；切走视图隐藏、切回搜索视图用缓存数据恢复，不重复请求。
+  var _continueData = null;      // 缓存的 /api/my/music 载荷
+  var _continueFetching = false; // 防并发
+
+  function applyBgBlur(song) {
+    var el = document.getElementById('bgBlur');
+    if (!el) return;
+    var cover = song && song.cover_url ? String(song.cover_url) : '';
+    var fixed = cover;
+    if (fixed && typeof window.fixCoverUrl === 'function') {
+      try { fixed = window.fixCoverUrl(fixed) || ''; } catch (e) { /* 保持原值 */ }
+    }
+    if (!fixed) {
+      el.style.backgroundImage = '';
+      el.style.opacity = '0';
+      return;
+    }
+    el.style.backgroundImage = 'url("' + fixed.replace(/"/g, '%22') + '")';
+    // 深色主题下更明显，浅色主题保持低调
+    var light = document.documentElement.getAttribute('data-theme') === 'light';
+    el.style.opacity = light ? '0.18' : '0.25';
+  }
+
+  // 当前搜索视图已显示同一首歌时不重复提示（例如刚搜索过 recent[0]）
+  function _searchViewShows(title) {
+    var list = document.getElementById('songList');
+    if (!list) return false;
+    var titles = list.querySelectorAll('.song-title');
+    for (var i = 0; i < titles.length; i++) {
+      if (titles[i].textContent === title) return true;
+    }
+    return false;
+  }
+
+  function renderContinueRow(data) {
+    var row = document.getElementById('continueRow');
+    if (!row) return;
+    var recent = (data && Array.isArray(data.recent)) ? data.recent : [];
+    var artists = (data && Array.isArray(data.top_artists)) ? data.top_artists.slice(0, 3) : [];
+    var first = recent[0] || null;
+    row.textContent = '';
+    if (!first || _searchViewShows(first.title || '')) {
+      row.style.display = 'none';
+      return;
+    }
+    // 「继续上次」：点击续播 recent[0]
+    var label = document.createElement('span');
+    label.className = 'continue-label';
+    label.textContent = '继续上次';
+    row.appendChild(label);
+    var chip = document.createElement('button');
+    chip.className = 'continue-chip';
+    chip.setAttribute('aria-label', '继续播放上次听到的' + (first.title || '未知'));
+    chip.setAttribute('title', '继续播放：' + (first.title || '未知'));
+    chip.innerHTML = '<svg class="ic"><use href="#i-play"/></svg>';
+    var chipText = document.createElement('span');
+    chipText.textContent = first.title || '未知';
+    chip.appendChild(chipText);
+    chip.addEventListener('click', function () {
+      if (typeof window.playSong === 'function') window.playSong(first);
+    });
+    row.appendChild(chip);
+    // 「常听歌手」：点击填入搜索框并搜索该歌手
+    if (artists.length) {
+      var aLabel = document.createElement('span');
+      aLabel.className = 'continue-label';
+      aLabel.textContent = '常听歌手';
+      row.appendChild(aLabel);
+      artists.forEach(function (a) {
+        if (!a || !a.artist) return;
+        var ab = document.createElement('button');
+        ab.className = 'continue-chip';
+        ab.setAttribute('aria-label', '搜索歌手' + a.artist);
+        ab.setAttribute('title', '搜索：' + a.artist);
+        var abText = document.createElement('span');
+        abText.textContent = a.artist;
+        ab.appendChild(abText);
+        ab.addEventListener('click', function () {
+          var box = document.getElementById('searchBox');
+          if (box) box.value = a.artist;
+          if (typeof window.performSearch === 'function') window.performSearch();
+        });
+        row.appendChild(ab);
+      });
+    }
+    row.style.display = 'flex';
+  }
+
+  function initContinue() {
+    var row = document.getElementById('continueRow');
+    if (!row) return;
+    if (_continueData) { renderContinueRow(_continueData); return; }  // 已有缓存：直接重渲染
+    if (_continueFetching) return;
+    if (typeof window.apiFetch !== 'function') return;
+    _continueFetching = true;
+    window.apiFetch('/api/my/music?limit=30').then(function (r) { return r.json(); }).then(function (d) {
+      _continueFetching = false;
+      _continueData = d || { recent: [], top_artists: [] };
+      renderContinueRow(_continueData);
+    }).catch(function () {
+      _continueFetching = false;   // 拉取失败不缓存，下次进搜索视图重试
+    });
+  }
+
+  // 切到非搜索视图时收起继续听行（切回搜索视图由 app.v8.js 的 switchView 钩子恢复）
+  document.addEventListener('click', function (e) {
+    if (!e.target || !e.target.closest) return;
+    var link = e.target.closest('.quick-link[data-view]');
+    if (!link) return;
+    var view = link.getAttribute('data-view');
+    if (view !== 'search') {
+      var row = document.getElementById('continueRow');
+      if (row) row.style.display = 'none';
+    }
+  });
+
+  // 落地视图即搜索视图：加载后拉一次（后续 switchView('search') 复用缓存）
+  initContinue();
+
   window.UIv2 = {
     toggleSettings: toggleSettings,
     openPop: openPop,
@@ -396,6 +517,8 @@
     renderQueue: renderQueue,
     insertNext: insertNext,
     removeQueued: removeQueued,
-    moveQueued: moveQueued
+    moveQueued: moveQueued,
+    initContinue: initContinue,
+    applyBgBlur: applyBgBlur
   };
 })();

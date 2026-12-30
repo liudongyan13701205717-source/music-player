@@ -986,6 +986,158 @@ async function testPlayLatch() {
 }
 
 // =====================================================================
+// continue: 继续听行（F7）+ 封面模糊背景（F8）
+// 预置 play_stats（模式同 downloads 组：临时库直接写入），页面加载后：
+// #continueRow 显示「继续上次」+「常听歌手」，点击行为真实生效；
+// UIv2.applyBgBlur 驱动 #bgBlur 背景图与透明度。
+// =====================================================================
+const WAV_STUB_CONTINUE = `
+  (() => {
+    window.__played = [];
+    window.__musicReqs = 0;
+    window.__searchReqs = [];
+    const origFetch = window.fetch;
+    window.fetch = function(u, o) {
+      const url = String(u);
+      if (url.indexOf('/api/my/music') !== -1) { window.__musicReqs++; return origFetch.apply(this, arguments); }
+      if (url.indexOf('/api/search') !== -1) {
+        window.__searchReqs.push(url);
+        return Promise.resolve(new Response(JSON.stringify({ results: [
+          { id: 'bilibili_BVstub1', _bvid: 'BVstub1', platform: 'bilibili', title: 'stub-search-hit', artist: '周杰伦', duration: 100, cover_url: '' },
+        ] }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      }
+      if (url.indexOf('/api/player/url') !== -1) {
+        const song = JSON.parse(o.body).song;
+        window.__played.push(song.id);
+        return Promise.resolve(new Response(JSON.stringify({ url: '/api/stream/netease?id=' + song.id }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      }
+      if (url.indexOf('/api/stream/') !== -1) {
+        // 最小合法 WAV：44 字节头 + 8000 样本静音
+        const buf = new Uint8Array(44 + 8000);const dv = new DataView(buf.buffer);
+        const w = (o, v) => dv.setUint16(o, v, true), dw = (o, v) => dv.setUint32(o, v, true);
+        buf.set([0x52,0x49,0x46,0x46], 0); dw(4, 36 + 8000); buf.set([0x57,0x41,0x56,0x45], 8);
+        buf.set([0x66,0x6d,0x74,0x20], 12); dw(16, 16); w(20, 1); w(22, 1); dw(24, 8000); dw(28, 8000); w(32, 1); w(34, 8);
+        buf.set([0x64,0x61,0x74,0x61], 36); dw(40, 8000);
+        return Promise.resolve(new Response(buf, { status: 200, headers: { 'Content-Type': 'audio/wav' } }));
+      }
+      return origFetch.apply(this, arguments);
+    };
+    // 媒体元素的资源加载不走 window.fetch；拦截 src setter，避免它真的去请求流
+    (() => {
+      const proto = HTMLMediaElement.prototype;
+      const store = new WeakMap();
+      Object.defineProperty(proto, 'src', {
+        configurable: true,
+        get() { return store.has(this) ? store.get(this) : ''; },
+        set(v) { store.set(this, String(v)); },
+      });
+    })();
+    HTMLMediaElement.prototype.play = function() { this.dispatchEvent(new Event('play')); return Promise.resolve(); };
+    HTMLMediaElement.prototype.load = function() {};
+    // 模拟真实浏览器：流加载完成后派发 canplay
+    window.__fireCanplay = function() { document.getElementById('audio').dispatchEvent(new Event('canplay')); };
+  })();
+`;
+
+async function testContinue() {
+  group('continue 继续听 + 封面模糊背景');
+  // 预置 play_stats：插入顺序即 id 顺序，recent 按 MAX(id) DESC 排 → recent[0] 必须最后插入
+  const py = `
+import os, sys, sqlite3, datetime
+db = os.path.join(${JSON.stringify(tmp)}, "smoke.db")
+c = sqlite3.connect(db)
+c.execute("DELETE FROM play_stats WHERE user_id=?", (${JSON.stringify(FIXED_DEV)},))
+now = datetime.datetime.now()
+rows = [
+    ("netease_1945895729", "稻香", "林俊杰", "", 223.0, 240),
+    ("netease_1945895728", "七里香", "周杰伦", "", 300.0, 180),
+    ("bilibili_BVcA002", "晴天", "周杰伦", "https://i0.hdslb.com/bfs/music_c02.jpg", 269.0, 120),
+    ("bilibili_BVcA001", "夜曲", "周杰伦", "https://i0.hdslb.com/bfs/music_c01.jpg", 226.0, 60),
+    ("bilibili_BVcA001", "夜曲", "周杰伦", "https://i0.hdslb.com/bfs/music_c01.jpg", 226.0, 30),
+]
+for sid, title, artist, cover, dur, mins_ago in rows:
+    played = (now - datetime.timedelta(minutes=mins_ago)).isoformat(sep=" ", timespec="milliseconds")
+    c.execute("INSERT INTO play_stats (song_id, title, artist, cover_url, duration, user_id, played_at) VALUES (?,?,?,?,?,?,?)",
+              (sid, title, artist, cover, dur, ${JSON.stringify(FIXED_DEV)}, played))
+c.commit(); c.close()
+`;
+  try { execFileSync(process.env.PYTHON || 'python', ['-c', py], { stdio: ['ignore', 'pipe', 'pipe'] }); }
+  catch (e) { check('预置播放记录', false, String(e.stderr || e.message).slice(0, 300)); return; }
+
+  const r = await runAsync('continue', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const out = {};
+    // 1) 行渲染（initContinue 在页面加载时触发一次）
+    await wait(700);
+    const row = document.getElementById('continueRow');
+    out.rowExists = !!row;
+    out.rowVisible = !!row && row.style.display !== 'none';
+    out.rowText = row ? row.innerText.replace(/\\s+/g, ' ').slice(0, 160) : '';
+    const chips = row ? [...row.querySelectorAll('.continue-chip')] : [];
+    out.chipCount = chips.length;
+    out.firstChip = chips[0] ? chips[0].innerText.trim() : null;
+    out.artistChips = chips.slice(1).map(c => c.innerText.trim());
+    out.chipsHaveAria = chips.length > 0 && chips.every(c => (c.getAttribute('aria-label') || '').length > 0);
+    // 2) 点击「继续上次」→ playSong(recent[0]) → nowTitle 变化
+    if (chips[0]) chips[0].click();
+    await wait(600);
+    window.__fireCanplay();
+    await wait(150);
+    out.nowTitle = document.getElementById('nowTitle').textContent;
+    out.played = window.__played;
+    // 3) 播放成功后 #bgBlur 跟随封面（fixCoverUrl 代理 hdslb → /api/image/proxy）
+    const bg = document.getElementById('bgBlur');
+    out.bgExists = !!bg;
+    out.bgImage = bg ? bg.style.backgroundImage : null;
+    out.bgOpacity = bg ? bg.style.opacity : null;
+    // 4) applyBgBlur：标记值直写；无封面 → 隐藏
+    UIv2.applyBgBlur({ cover_url: 'MARKX' });
+    out.bgImageMark = bg ? bg.style.backgroundImage : null;
+    UIv2.applyBgBlur({ cover_url: '' });
+    out.bgOpacityNoCover = bg ? bg.style.opacity : null;
+    // 5) 常听歌手 chip → 填 searchBox + performSearch（/api/search 已被桩拦截）
+    const artChip = chips.find(c => /周杰伦/.test(c.innerText));
+    out.artistChipFound = !!artChip;
+    if (artChip) artChip.click();
+    await wait(700);
+    out.searchBoxValue = document.getElementById('searchBox').value;
+    out.searchReqs = window.__searchReqs;
+    out.searchHit = document.getElementById('songList').innerText.includes('stub-search-hit');
+    // 6) 切走再切回：行隐藏/恢复，且 /api/my/music 只请求过一次（会话缓存）
+    document.querySelector('.quick-link[data-view="favorites"]').click();
+    await wait(500);
+    out.rowHiddenOnFavorites = !!row && row.style.display === 'none';
+    document.querySelector('.quick-link[data-view="search"]').click();
+    await wait(500);
+    out.rowBackOnSearch = !!row && row.style.display !== 'none';
+    out.musicReqs = window.__musicReqs;
+    return out;
+  })()`, DEV_INIT + WAV_STUB_CONTINUE);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(s.rowExists && s.rowVisible, '#continueRow 存在且在搜索视图顶部可见', s.rowVisible);
+  want(/继续上次/.test(s.rowText), '行内显示「继续上次」标签', s.rowText);
+  want(s.firstChip === '夜曲', '「继续上次」chip 显示 recent[0].title（夜曲）', s.firstChip);
+  want(s.artistChips.join(',') === '周杰伦,林俊杰', '常听歌手 chips 按播放次数取前3（周杰伦、林俊杰）', s.artistChips);
+  want(s.chipsHaveAria === true, '所有 chip 都有 aria-label', s.chipsHaveAria);
+  want(/夜曲/.test(s.nowTitle) && (s.played || []).includes('bilibili_BVcA001'),
+       '点击「继续上次」chip 真实播放 recent[0]（nowTitle=夜曲）', { nowTitle: s.nowTitle, played: s.played });
+  want(s.bgExists === true, '#bgBlur 固定模糊背景层存在', s.bgExists);
+  want(/api\/image\/proxy/.test(s.bgImage || '') && /music_c01\.jpg/.test(s.bgImage || ''),
+       '播放成功后 #bgBlur 背景图为当前封面（经 fixCoverUrl 代理）', s.bgImage);
+  want(s.bgOpacity !== null && Number(s.bgOpacity) > 0, '#bgBlur 有封面时 opacity > 0（可见）', s.bgOpacity);
+  want((s.bgImageMark || '').includes('MARKX'), 'UIv2.applyBgBlur({cover_url}) 直写 background-image', s.bgImageMark);
+  want(s.bgOpacityNoCover !== null && Number(s.bgOpacityNoCover) === 0, '无封面时 #bgBlur 隐藏（opacity 0）', s.bgOpacityNoCover);
+  want(s.artistChipFound && s.searchBoxValue === '周杰伦', '点击歌手 chip 填充搜索框', { found: s.artistChipFound, value: s.searchBoxValue });
+  want((s.searchReqs || []).some(u => /q=%E5%91%A8%E6%9D%B0%E4%BC%A6/.test(u)),
+       '点击歌手 chip 触发 performSearch（/api/search?q=周杰伦）', s.searchReqs);
+  want(s.searchHit === true, '歌手搜索结果渲染进 #songList', s.searchHit);
+  want(s.rowHiddenOnFavorites === true, '切到其他视图时行隐藏', s.rowHiddenOnFavorites);
+  want(s.rowBackOnSearch === true, '切回搜索视图行恢复（用缓存数据）', s.rowBackOnSearch);
+  want(s.musicReqs === 1, '整个会话只请求一次 /api/my/music（不随 switchView 重复拉取）', s.musicReqs);
+}
+
+// =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
@@ -993,7 +1145,8 @@ const tests = { init: testInit, player: testPlayerControls, accent: testAccent, 
                 downloads: testDownloadRecords, 'dl-quality': testDownloadQuality, 'b6-stress': testFadeStress,
                 'src-badge': testSourceBadge, 'src-fallback': testFallbackNotice, 'src-toggle': testSourceToggles,
                 'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,
-                songmenu: testSongMenu, gridlist: testGridList, queue: testQueue, playlatch: testPlayLatch };
+                songmenu: testSongMenu, gridlist: testGridList, queue: testQueue, playlatch: testPlayLatch,
+                continue: testContinue };
 const selected = Object.keys(tests).filter(k => !ONLYS.length || ONLYS.some(o => k.includes(o)));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLYS.join(' ')); process.exit(2); }
 

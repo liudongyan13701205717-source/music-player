@@ -675,6 +675,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
         if (vizCover) { vizCover.src = fixCoverUrl(song.cover_url); vizCover.style.display = 'block'; }
 
         if (window.UIv2 && typeof UIv2.renderQueue === 'function') { UIv2.renderQueue(); }
+        if (window.UIv2 && typeof UIv2.applyBgBlur === 'function') { try { UIv2.applyBgBlur(song); } catch (e) {} }
         localStorage.setItem('music_queue', JSON.stringify(state.queue));
       }).catch(function(e) {
         state.playing = false;
@@ -1770,6 +1771,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       } else if (view === 'downloads') {
         loadDownloadRecords();
       } else if (view === 'search') {
+        if (window.UIv2 && typeof UIv2.initContinue === 'function') { try { UIv2.initContinue(); } catch (e) {} }
         songList.innerHTML = '<div class="empty-state"><span class="icon">🎵</span><p>输入关键词开始搜索</p></div>';
         // The search page only shows results when actually searched (triggered by search box input)
         // Use state._searched to mark if actively searched through search box

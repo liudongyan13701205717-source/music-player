@@ -18,6 +18,9 @@
   </script>
 </head>
 <body>
+  <!-- F8 封面模糊环境背景层（fixed，位于所有内容之下；背景图与透明度由 ui.v2.js 驱动） -->
+  <div id="bgBlur" aria-hidden="true"></div>
+
   <!-- SVG 图标 sprite（集中定义，按钮内 <use> 引用） -->
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
@@ -115,6 +118,8 @@
         </button>
       </div>
     </div>
+    <!-- F7 继续听行（最近播放 + 常听歌手，渲染与交互由 ui.v2.js 接管） -->
+    <div id="continueRow" class="continue-row" style="display:none;" aria-label="继续听"></div>
     <div class="song-list" id="songList">
       <div class="empty-state">
         <span class="icon">🎧</span>

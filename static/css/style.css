@@ -282,6 +282,57 @@ img { display: block; }
 }
 .ms-toggle:hover { border-color: var(--accent); color: var(--accent); }
 
+/* ============ F8 封面模糊环境背景 ============ */
+/* fixed 全视口，位于所有内容之下（负 z-index 在画布背景之上、布局之下）；
+   尺寸向四周扩出 80px，避免 blur 在视口边缘采样出透明边。 */
+#bgBlur {
+  position: fixed;
+  top: -80px; right: -80px; bottom: -80px; left: -80px;
+  z-index: -1;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: blur(40px);
+  opacity: 0;
+  transition: opacity 0.8s ease;
+  pointer-events: none;
+}
+
+/* ============ F7 继续听行 ============ */
+.continue-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+  flex-shrink: 0;
+}
+
+.continue-label {
+  font-size: var(--fs-13);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.continue-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 16px;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: var(--fs-13);
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 240px;
+}
+.continue-chip:hover { border-color: var(--accent); color: var(--accent); }
+.continue-chip .ic { width: 14px; height: 14px; flex-shrink: 0; }
+.continue-chip span { overflow: hidden; text-overflow: ellipsis; }
+
 /* 歌曲列表 */
 .song-list {
   display: flex;
