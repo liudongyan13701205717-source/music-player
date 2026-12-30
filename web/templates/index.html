@@ -40,6 +40,9 @@
     <symbol id="i-monitor" viewBox="0 0 24 24"><path d="M21 2H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2h-2v-2h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H3V4h18v12z"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></symbol>
+    <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></symbol>
+    <symbol id="i-repeat-one" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z"/></symbol>
   </svg>
 
   <!-- 顶栏：菜单 + logo + 搜索 + 设置 -->
@@ -233,9 +236,9 @@
   <!-- 播放条「更多」弹层（⋯ 打开）：低频控制 -->
   <div class="popup pop-more" id="playerMorePop" hidden>
     <div class="pop-row more-grid">
-      <button class="ctrl-btn" id="btnMode" aria-label="播放模式" title="播放模式">🔘</button>
+      <button class="ctrl-btn" id="btnMode" aria-label="播放模式" title="播放模式"><svg class="ic"><use href="#i-shuffle"/></svg></button>
       <button class="ctrl-btn" id="btnSpeed" aria-label="倍速播放" title="倍速播放">1x</button>
-      <button class="ctrl-btn" id="btnSleep" aria-label="睡眠定时器" title="睡眠定时器">😴</button>
+      <button class="ctrl-btn" id="btnSleep" aria-label="睡眠定时器" title="睡眠定时器"><svg class="ic"><use href="#i-moon"/></svg></button>
       <button class="ctrl-btn" id="btnLyrics" aria-label="歌词" title="歌词">词</button>
       <button class="ctrl-btn" id="btnABLoop" aria-label="A-B 循环" title="A-B 循环">AB</button>
     </div>

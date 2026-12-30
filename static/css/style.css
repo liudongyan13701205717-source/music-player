@@ -2,7 +2,7 @@
    音乐聚合播放器 v2 — 深色极简
    设计 token 集中在 :root / [data-theme="light"]，组件一律引用变量。
    注：app.v8.js 的 applyThemeColors 会在运行时用同一套值覆写部分变量
-   （--bg/--card/--border/--fg/--text-dim/--primary-*），两处需保持一致。
+   （--bg/--card/--border/--fg/--text-dim/--primary-*/--accent/--accent-press），两处需保持一致。
    ============================================================ */
 
 :root {
@@ -803,7 +803,7 @@ img { display: block; }
 .modal-title { font-size: var(--fs-16); font-weight: 600; margin-bottom: 16px; }
 
 /* ============ 窄窗口降级（完整移动端适配在后续任务） ============ */
-@media (max-width: 900px) {
+@media (max-width: 767px) {
   #sidebar { display: none; }
   #mainContent { left: 0; }
   #menuBtn[hidden] { display: flex; }

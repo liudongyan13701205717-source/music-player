@@ -112,11 +112,11 @@ window.__APP_VERSION = "20260606-commercial-polish";
     // ===== B-5 主题与色板 =====
     // v2: 扁平强调色（无渐变）；默认槽位对齐设计 token #22c55e
     var _accentPalette = {
-      purple: { start: '#22c55e', end: '#22c55e' },
-      cherry: { start: '#f5576c', end: '#f5576c' },
-      lime:   { start: '#38f9d7', end: '#38f9d7' },
-      sky:    { start: '#4facfe', end: '#4facfe' },
-      amber:  { start: '#fda085', end: '#fda085' }
+      purple: { start: '#22c55e', end: '#22c55e', press: '#16a34a' },
+      cherry: { start: '#f5576c', end: '#f5576c', press: '#d94357' },
+      lime:   { start: '#38f9d7', end: '#38f9d7', press: '#21d0b3' },
+      sky:    { start: '#4facfe', end: '#4facfe', press: '#2b8de0' },
+      amber:  { start: '#fda085', end: '#fda085', press: '#e07f62' }
     };
     var _themeMql = null;
 
@@ -175,6 +175,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
         document.documentElement.style.setProperty('--text-dim', '#71717a');
         document.documentElement.style.setProperty('--primary-start', pal.start);
         document.documentElement.style.setProperty('--primary-end', pal.end);
+        document.documentElement.style.setProperty('--accent', pal.start);
+        document.documentElement.style.setProperty('--accent-press', pal.press || pal.start);
         document.documentElement.style.setProperty('--input-bg', 'rgba(0, 0, 0, 0.04)');
         document.documentElement.style.setProperty('--input-border', '#e4e4e7');
         document.documentElement.style.setProperty('--song-card-bg', '#ffffff');
@@ -188,6 +190,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
         document.documentElement.style.setProperty('--text-dim', '#a1a1aa');
         document.documentElement.style.setProperty('--primary-start', pal.start);
         document.documentElement.style.setProperty('--primary-end', pal.end);
+        document.documentElement.style.setProperty('--accent', pal.start);
+        document.documentElement.style.setProperty('--accent-press', pal.press || pal.start);
         document.documentElement.style.setProperty('--input-bg', 'rgba(255, 255, 255, 0.06)');
         document.documentElement.style.setProperty('--input-border', '#232326');
         document.documentElement.style.setProperty('--song-card-bg', '#141416');
@@ -730,9 +734,10 @@ window.__APP_VERSION = "20260606-commercial-polish";
     }
     function toggleMode() {
       state.playMode = (state.playMode + 1) % 3;
-      const icons = ['🔘', '🔣', '🔯'];
+      const iconIds = ['#i-shuffle', '#i-repeat', '#i-repeat-one'];
       const names = ['随机', '顺序', '单曲'];
-      document.getElementById('btnMode').textContent = icons[state.playMode];
+      var useEl = document.querySelector('#btnMode use');
+      if (useEl) useEl.setAttribute('href', iconIds[state.playMode]);
       showToast('播放模式：' + names[state.playMode]);
     }
 
@@ -1181,7 +1186,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
       var btn = document.getElementById('btnSleep');
       if (_sleep.interval) { clearInterval(_sleep.interval); _sleep.interval = null; }
       if (!minutes) {
-        btn.textContent = '😴';
+        var useEl = btn.querySelector('use');
+        if (useEl) useEl.setAttribute('href', '#i-moon');
         btn.title = '睡眠定时器';
         return;
       }

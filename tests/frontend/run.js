@@ -96,21 +96,46 @@ async function testPlayerControls() {
   group('player 播放控制');
   const r = await runAsync('mode', `(() => {
     const b = document.getElementById('btnMode');
+    const u0 = b.querySelector('use');
+    const init = u0 ? u0.getAttribute('href') : '';
     const seq = [];
-    for (let i = 0; i < 4; i++) { b.click(); seq.push(b.textContent); }
+    for (let i = 0; i < 4; i++) { b.click(); const u = b.querySelector('use'); seq.push(u ? u.getAttribute('href') : ''); }
     const sp = document.getElementById('btnSpeed'); const speeds = [];
     for (let i = 0; i < 5; i++) { sp.click(); speeds.push(document.getElementById('audio').playbackRate); }
-    return { seq, speeds };
+    return { init, seq, speeds };
   })()`);
   if (!healthy(r) || !r.result) return;
   const seq = r.result.seq;
+  want(r.result.init === '#i-shuffle', '播放模式按钮初始图标为 #i-shuffle', r.result.init);
   want(seq.length === 4 && seq[0] !== seq[1] && seq[1] !== seq[2] && seq[0] !== seq[2] && seq[3] === seq[0], '播放模式：三种模式依次切换并循环', seq);
   const sp = r.result.speeds;
   want(sp.every(v => v > 0) && new Set(sp).size === 5 && sp[4] === 1, '倍速：五档循环并回到 1x', sp);
 }
 
 // =====================================================================
-// 3. 侧栏视图切换
+// 3. 强调色选择器（accent picker 必须真正作用于 CSS --accent 变量）
+// =====================================================================
+async function testAccent() {
+  group('accent 强调色选择器');
+  const r = await runAsync('accent', `(() => {
+    const cs = () => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim().toLowerCase();
+    const before = cs();
+    setAccent('cherry');
+    const after = cs();
+    setAccent('purple');
+    const restored = cs();
+    return { before, after, restored };
+  })()`);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(s.before === '#22c55e', '默认强调色为 #22c55e', s.before);
+  want(s.after === '#f5576c', 'setAccent(cherry) 后 --accent 变为 cherry 起始色 #f5576c', s.after);
+  want(s.after !== s.before, '强调色切换后与默认值不同', s.before + ' -> ' + s.after);
+  want(s.restored === '#22c55e', '恢复 purple 后回到 #22c55e', s.restored);
+}
+
+// =====================================================================
+// 4. 侧栏视图切换
 // =====================================================================
 async function testViews() {
   group('views 侧栏视图');
@@ -679,7 +704,7 @@ async function testNeteaseDownload() {
 // =====================================================================
 // 主流程
 // =====================================================================
-const tests = { init: testInit, player: testPlayerControls, views: testViews, schedule: testSchedule,
+const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
                 'b6-media': testMediaKeys, 'b6-ab': testABLoop, 'b6-gain': testGainAndViz, 'b6-fade': testFade,
                 downloads: testDownloadRecords, 'dl-quality': testDownloadQuality, 'b6-stress': testFadeStress,
                 'src-badge': testSourceBadge, 'src-fallback': testFallbackNotice, 'src-toggle': testSourceToggles,
