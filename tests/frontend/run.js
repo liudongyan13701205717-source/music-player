@@ -751,6 +751,20 @@ async function testSongMenu() {
     if (insItem) insItem.click();
     out.insertNextIsFn = typeof (window.UIv2 || {}).insertNext === 'function';
     await wait(50);
+    // 下载能力开关（打包版 /api/capabilities downloads:false → window.__downloadsEnabled=false）：
+    // B站歌正常态两项都在；置 false 后重开菜单 → 两个下载项不渲染、info 保留；恢复 true 后回来
+    document.body.click();                                   // 关闭菜单，从干净状态开始
+    cards[1].querySelector('.song-menu-btn').click();
+    out.capActsOn = [...menu.querySelectorAll('.menu-item')].map(b => b.getAttribute('data-action'));
+    window.__downloadsEnabled = false;
+    document.body.click();
+    cards[1].querySelector('.song-menu-btn').click();
+    out.capActsOff = [...menu.querySelectorAll('.menu-item')].map(b => b.getAttribute('data-action'));
+    window.__downloadsEnabled = true;
+    document.body.click();
+    cards[1].querySelector('.song-menu-btn').click();
+    out.capActsRestore = [...menu.querySelectorAll('.menu-item')].map(b => b.getAttribute('data-action'));
+    document.body.click();
     return out;
   })()`);
   if (!healthy(r) || !r.result) return;
@@ -765,6 +779,10 @@ async function testSongMenu() {
   want(s.closedByOutside === true, '点击外部关闭菜单', s.closedByOutside);
   want(s.hasInfo && s.infoVisible === true, 'info 菜单项点击后歌曲信息面板可见', { hasInfo: s.hasInfo, infoVisible: s.infoVisible });
   want(s.hasInsertNext && s.insertNextIsFn, 'insert-next 菜单项存在且可安全点击（UIv2.insertNext 为函数）', { hasInsertNext: s.hasInsertNext, insertNextIsFn: s.insertNextIsFn });
+  want(s.capActsOn && s.capActsOn.includes('download-mp3') && s.capActsOn.includes('download-mp4'), '下载能力开启（测试服务端）：B站菜单两个下载项都在', s.capActsOn);
+  want(s.capActsOff && !s.capActsOff.includes('download-mp3') && !s.capActsOff.includes('download-mp4') && s.capActsOff.includes('info'),
+       '下载能力关闭（打包版模拟）：下载项不渲染、info 仍保留', s.capActsOff);
+  want(s.capActsRestore && s.capActsRestore.includes('download-mp3') && s.capActsRestore.includes('download-mp4'), '能力恢复 true 后下载项重新出现', s.capActsRestore);
 }
 
 // =====================================================================

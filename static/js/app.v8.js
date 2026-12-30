@@ -27,7 +27,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
     // 预缓冲优化: 减少缓冲延迟，实现秒播
     audio.buffered = audio.buffered || { length: 0, start: function() {}, end: function() {} };
     const eqBars = document.getElementById('eqBars');
-    let _downloadsEnabled = true;  // 由 /api/capabilities 决定（客户端打包版无下载组件）
+    let _downloadsEnabled = true;  // by /api/capabilities (packaged client build has no download component)
+    window.__downloadsEnabled = true;  // window mirror for ui.v2.js (lexical binding is not readable cross-file)
 
     // ===== 鍚庡彴鎾斁淇濇寔锛圥akePlus/Tauri鎵撳寘搴旂敤鍒囧埌鍚庡彴鏃堕槻姝㈤煶棰戞殏鍋滐級 =====
     (function initBackgroundPlay() {
@@ -498,17 +499,17 @@ window.__APP_VERSION = "20260606-commercial-polish";
         favBtn.classList.toggle('fav-active', isFav);
         favBtn.onclick = () => toggleFavorite(song, favBtn);
         actions.appendChild(favBtn);
-        const infoBtn = document.createElement('button');
-        infoBtn.className = 'song-menu-btn';
-        infoBtn.setAttribute('aria-label', '更多操作');
-        infoBtn.setAttribute('title', '更多操作');
-        infoBtn.innerHTML = '<svg class="ic"><use href="#i-more"/></svg>';
-        infoBtn.style.display = state.multiSelectMode ? 'none' : '';
-        infoBtn.onclick = (e) => {
+        const menuBtnLocal = document.createElement('button');
+        menuBtnLocal.className = 'song-menu-btn';
+        menuBtnLocal.setAttribute('aria-label', '更多操作');
+        menuBtnLocal.setAttribute('title', '更多操作');
+        menuBtnLocal.innerHTML = '<svg class="ic"><use href="#i-more"/></svg>';
+        menuBtnLocal.style.display = state.multiSelectMode ? 'none' : '';
+        menuBtnLocal.onclick = (e) => {
           e.stopPropagation();
-          if (window.UIv2 && typeof UIv2.openSongMenu === 'function') UIv2.openSongMenu(song, infoBtn);
+          if (window.UIv2 && typeof UIv2.openSongMenu === 'function') UIv2.openSongMenu(song, menuBtnLocal);
         };
-        actions.appendChild(infoBtn);
+        actions.appendChild(menuBtnLocal);
         card.appendChild(actions);
     // 澶氶€夋ā寮忎笅鐐瑰嚮鍗＄墖鍒囨崲閫夋嫨
         if (state.multiSelectMode) {
@@ -1995,6 +1996,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       fetch(API + '/capabilities').then(r => r.json()).then(c => {
         if (c && c.downloads === false) {
           _downloadsEnabled = false;
+          window.__downloadsEnabled = false;  // keep window mirror in sync for ui.v2.js
           var mb = document.getElementById('multiSelectToggle');
           if (mb) mb.style.display = 'none';
         }

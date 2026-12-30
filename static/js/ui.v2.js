@@ -71,9 +71,14 @@
   // 菜单项按音源动态重建：B站（或无平台前缀）有 MP3+MP4，网易云/咪咕仅 MP3。
   var _menuSong = null;
   var _menuAnchor = null;
+  // 下载能力开关：app.v8.js 把 _downloadsEnabled 镜像到 window.__downloadsEnabled
+  // （打包版 /api/capabilities downloads:false → 不渲染任何下载菜单项）
+  function downloadsEnabled() {
+    return window.__downloadsEnabled !== false;
+  }
   var _MENU_DEFS = [
-    { action: 'download-mp3', label: '下载 MP3', icon: '#i-download', test: function (s) { return !s.platform || s.platform === 'bilibili' || s.platform === 'netease' || s.platform === 'migu'; } },
-    { action: 'download-mp4', label: '下载 MP4', icon: '#i-download', test: function (s) { return !s.platform || s.platform === 'bilibili'; } },
+    { action: 'download-mp3', label: '下载 MP3', icon: '#i-download', test: function (s) { return downloadsEnabled() && (!s.platform || s.platform === 'bilibili' || s.platform === 'netease' || s.platform === 'migu'); } },
+    { action: 'download-mp4', label: '下载 MP4', icon: '#i-download', test: function (s) { return downloadsEnabled() && (!s.platform || s.platform === 'bilibili'); } },
     { action: 'info', label: '歌曲信息', icon: '#i-info', test: function () { return true; } },
     { action: 'insert-next', label: '插入下一首', icon: '#i-next', test: function () { return true; } },
     { action: 'playlist', label: '加入歌单', icon: '#i-folder', test: function () { return true; } },
@@ -131,6 +136,10 @@
     var song = _menuSong;
     closeSongMenu();
     if (!song) return;
+    if ((action === 'download-mp3' || action === 'download-mp4') && !downloadsEnabled()) {
+      if (typeof window.showToast === 'function') window.showToast('当前版本不支持下载功能');
+      return;
+    }
     if (action === 'download-mp3' && typeof window.downloadSong === 'function') window.downloadSong(song, 'mp3');
     else if (action === 'download-mp4' && typeof window.downloadSong === 'function') window.downloadSong(song, 'mp4');
     else if (action === 'info' && typeof window.showSongInfo === 'function') window.showSongInfo(song);
