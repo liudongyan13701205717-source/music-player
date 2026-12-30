@@ -68,18 +68,25 @@ async function testInit() {
   const r = await runAsync('load', `(() => {
     const a = document.getElementById('audio');
     const ids = ['btnPlay','btnPrev','btnNext','btnMode','btnSpeed','btnSleep','btnLyrics','btnABLoop','volumeSlider','gainSlider',
-                 'progressBar','currentTime','duration','searchBox','songList','sectionTitle'];
+                 'progressBar','currentTime','duration','searchBox','songList','sectionTitle',
+                 'topbar','sidebar','playerBar','moreBtn','settingsBtn'];
     const missing = ids.filter(id => !document.getElementById(id));
-    return { jsStarted: window.__JS_STARTED, btnPlay: document.getElementById('btnPlay').textContent,
-             volume: a.volume, missing, modeBtn: document.getElementById('btnMode').textContent };
+    const btnPlay = document.getElementById('btnPlay');
+    const modeBtn = document.getElementById('btnMode');
+    return { jsStarted: window.__JS_STARTED,
+             playHasUse: !!(btnPlay && btnPlay.querySelector('use')),
+             playLabel: btnPlay ? (btnPlay.getAttribute('aria-label') || '') : '',
+             modeLabel: modeBtn ? (modeBtn.getAttribute('aria-label') || '') : '',
+             volume: a.volume, missing };
   })()`);
   if (!healthy(r) || !r.result) return;
   const s = r.result;
   want(s.jsStarted === true, '初始化完整走完 (__JS_STARTED === true)', s.jsStarted);
-  want(s.btnPlay === '▶', '未播放时播放按钮为 ▶', s.btnPlay);
+  want(s.playHasUse === true, '未播放时播放按钮为 SVG 图标（含 <use>）', s.playHasUse);
+  want(s.playLabel.length > 0, '播放按钮有 aria-label', s.playLabel);
   want(Math.abs(s.volume - 0.8) < 1e-6, '默认音量 0.8 已应用（初始化末尾）', s.volume);
-  want(s.missing.length === 0, '播放器/搜索关键控件齐全', s.missing);
-  want(s.modeBtn && s.modeBtn.length > 0, '播放模式按钮有图标', s.modeBtn);
+  want(s.missing.length === 0, '播放器/搜索/新骨架关键控件齐全', s.missing);
+  want(s.modeLabel.length > 0, '播放模式按钮有 aria-label', s.modeLabel);
 }
 
 // =====================================================================

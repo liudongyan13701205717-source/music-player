@@ -110,12 +110,13 @@ window.__APP_VERSION = "20260606-commercial-polish";
     }
 
     // ===== B-5 主题与色板 =====
+    // v2: 扁平强调色（无渐变）；默认槽位对齐设计 token #22c55e
     var _accentPalette = {
-      purple: { start: '#667eea', end: '#764ba2' },
-      cherry: { start: '#f093fb', end: '#f5576c' },
-      lime:   { start: '#43e97b', end: '#38f9d7' },
-      sky:    { start: '#4facfe', end: '#00f2fe' },
-      amber:  { start: '#f6d365', end: '#fda085' }
+      purple: { start: '#22c55e', end: '#22c55e' },
+      cherry: { start: '#f5576c', end: '#f5576c' },
+      lime:   { start: '#38f9d7', end: '#38f9d7' },
+      sky:    { start: '#4facfe', end: '#4facfe' },
+      amber:  { start: '#fda085', end: '#fda085' }
     };
     var _themeMql = null;
 
@@ -167,30 +168,30 @@ window.__APP_VERSION = "20260606-commercial-polish";
       var accent = localStorage.getItem('music_accent') || 'purple';
       var pal = _accentPalette[accent] || _accentPalette.purple;
       if (mode === 'light') {
-        document.documentElement.style.setProperty('--bg', '#f0f2f5');
+        document.documentElement.style.setProperty('--bg', '#f7f7f8');
         document.documentElement.style.setProperty('--card', '#ffffff');
-        document.documentElement.style.setProperty('--border', '#d4d5d8');
-        document.documentElement.style.setProperty('--fg', '#1a1a1a');
-        document.documentElement.style.setProperty('--text-dim', '#666666');
+        document.documentElement.style.setProperty('--border', '#e4e4e7');
+        document.documentElement.style.setProperty('--fg', '#18181b');
+        document.documentElement.style.setProperty('--text-dim', '#71717a');
         document.documentElement.style.setProperty('--primary-start', pal.start);
         document.documentElement.style.setProperty('--primary-end', pal.end);
-        document.documentElement.style.setProperty('--input-bg', '#f5f5f5');
-        document.documentElement.style.setProperty('--input-border', '#d4d5d8');
-        document.documentElement.style.setProperty('--song-card-bg', '#f8f9fa');
-        document.documentElement.style.setProperty('--song-card-border', '#e8eaed');
+        document.documentElement.style.setProperty('--input-bg', 'rgba(0, 0, 0, 0.04)');
+        document.documentElement.style.setProperty('--input-border', '#e4e4e7');
+        document.documentElement.style.setProperty('--song-card-bg', '#ffffff');
+        document.documentElement.style.setProperty('--song-card-border', '#e4e4e7');
         document.documentElement.setAttribute('data-theme', 'light');
       } else {
-        document.documentElement.style.setProperty('--bg', '#0a0a0a');
-        document.documentElement.style.setProperty('--card', '#1a1a1a');
-        document.documentElement.style.setProperty('--border', '#2a2a2a');
-        document.documentElement.style.setProperty('--fg', '#e0e0e0');
-        document.documentElement.style.setProperty('--text-dim', '#888888');
+        document.documentElement.style.setProperty('--bg', '#0b0b0d');
+        document.documentElement.style.setProperty('--card', '#141416');
+        document.documentElement.style.setProperty('--border', '#232326');
+        document.documentElement.style.setProperty('--fg', '#f4f4f5');
+        document.documentElement.style.setProperty('--text-dim', '#a1a1aa');
         document.documentElement.style.setProperty('--primary-start', pal.start);
         document.documentElement.style.setProperty('--primary-end', pal.end);
-        document.documentElement.style.setProperty('--input-bg', 'rgba(42, 42, 42, 0.5)');
-        document.documentElement.style.setProperty('--input-border', '#2a2a2a');
-        document.documentElement.style.setProperty('--song-card-bg', 'rgba(26, 26, 26, 0.6)');
-        document.documentElement.style.setProperty('--song-card-border', 'rgba(42, 42, 42, 0.5)');
+        document.documentElement.style.setProperty('--input-bg', 'rgba(255, 255, 255, 0.06)');
+        document.documentElement.style.setProperty('--input-border', '#232326');
+        document.documentElement.style.setProperty('--song-card-bg', '#141416');
+        document.documentElement.style.setProperty('--song-card-border', '#232326');
         document.documentElement.setAttribute('data-theme', 'dark');
       }
     }
@@ -225,6 +226,20 @@ window.__APP_VERSION = "20260606-commercial-polish";
       document.getElementById('vizPanel').classList.toggle('active', idx === 1);
       document.querySelectorAll('.panel-dot').forEach(function(d,i){d.classList.toggle('active',i===idx);});
       if (idx === 1 && !vizInitialized) initViz();
+    }
+
+    // ===== v2: play/pause button icon (SVG sprite via <use>, text fallback) =====
+    function setPlayIcon(playing) {
+      var b = document.getElementById('btnPlay');
+      if (!b) return;
+      var use = b.querySelector ? b.querySelector('use') : null;
+      if (use) {
+        use.setAttribute('href', playing ? '#i-pause' : '#i-play');
+      } else {
+        b.textContent = playing ? '\u23F8' : '\u25B6';
+      }
+      b.setAttribute('aria-label', playing ? '\u6682\u505C' : '\u64AD\u653E');
+      b.title = '\u64AD\u653E/\u6682\u505C';
     }
 
 
@@ -545,7 +560,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       state.playing = true;
       // 鏇存柊鎾斁鎸夐挳鐘舵€?
       var playBtn = document.getElementById('btnPlay');
-      if (playBtn) playBtn.textContent = '⏸';
+      if (playBtn) setPlayIcon(true);
       // 鏇存柊UI锛氬綋鍓嶆瓕鏇查珮浜?      highlightCurrentSong(song)
       ;
 
@@ -562,13 +577,13 @@ window.__APP_VERSION = "20260606-commercial-polish";
         // 妫€鏌ユ挱鏀惧け璐ユ垨娌℃湁URL
         if (!data) {
           state.playing = false;
-          if (playBtn) playBtn.textContent = '▶';
+          if (playBtn) setPlayIcon(false);
           showToast('播放链接获取失败，请重试');
           return;
         }
         if (!data.url) {
           state.playing = false;
-          if (playBtn) playBtn.textContent = '▶';
+          if (playBtn) setPlayIcon(false);
           showToast('获取播放链接失败，该歌曲暂不可用');
           return;
         }
@@ -624,7 +639,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
             audio.removeAttribute('src');
             audio.load();
             showToast('加载超时，请点击重试');
-            if (playBtn) playBtn.textContent = '▶';
+            if (playBtn) setPlayIcon(false);
             state.playing = false;
           }
         }, 30000);
@@ -636,7 +651,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
         audio.addEventListener('error', function errorHandler() {
           clearTimeout(playTimeout);
           state.playing = false;
-          if (playBtn) playBtn.textContent = '▶';
+          if (playBtn) setPlayIcon(false);
           var errCode = audio.error ? audio.error.code : 0;
           var errMsg = '';
           if (errCode === 1) errMsg = '播放被用户中断';
@@ -670,7 +685,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
         localStorage.setItem('music_queue', JSON.stringify(state.queue));
       }).catch(function(e) {
         state.playing = false;
-        if (playBtn) playBtn.textContent = '▶';
+        if (playBtn) setPlayIcon(false);
         // 灏濊瘯浠庨敊璇俊鎭垽鏂槸鍚︾湡鐨勫け璐?        // 濡傛灉鏄綉缁滈棶棰橈紝鎻愮ず鐢ㄦ埛锛涘鏋滄槸鍏朵粬閿欒锛岄潤榛樺鐞?
         var msg = e.message || '';
         if (msg.indexOf('Failed to fetch') !== -1 || msg.indexOf('NetworkError') !== -1 || msg.indexOf('network') !== -1) {
@@ -956,14 +971,14 @@ window.__APP_VERSION = "20260606-commercial-polish";
       // 淡入：从当前值回到用户设定音量（上一曲淡出/暂停后音量可能是 0）
       fadeOnPlay();
       state.isPlaying = true;
-      document.getElementById('btnPlay').textContent = '⏸';
+      setPlayIcon(true);
       eqBars.classList.remove('stopped');
       const vizEq = document.getElementById('vizEqBars');
       if (vizEq) vizEq.classList.remove('stopped');
     });
     audio.addEventListener('pause', () => {
       state.isPlaying = false;
-      document.getElementById('btnPlay').textContent = '▶';
+      setPlayIcon(false);
       eqBars.classList.add('stopped');
       const vizEq = document.getElementById('vizEqBars');
       if (vizEq) vizEq.classList.add('stopped');
