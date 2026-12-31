@@ -29,17 +29,53 @@ _TAG_RE = re.compile(r"[【「『\[(（<《〈][^【」』\])）>》〈]{0,24}[�
 _DASH_SPLIT_RE = re.compile(r"\s*[-—–]\s*")
 _COLON_SPLIT_RE = re.compile(r"\s*[:：]\s*")
 # 尾部 (feat. X) / (prod. X) 已被 _TAG_RE 覆盖；裸 feat 尾部：
+class _TailDesc:
+    """尾部描述剥离（线性扫描，零回溯）。
+
+    旧实现是量词包量词的回溯正则（具体形式见 git 历史）——
+    "夜曲"+30 位数字 实测 405 秒（ReDoS）。现在从右向左逐词判断：
+    词在描述词表里 / 是 1-4 位数字 / 是分辨率 → 继续左剥；否则停。
+    """
+
+    _WORDS = frozenset((
+        "live", "mv", "版", "remix", "mix", "cover", "官方", "高清", "超清", "修复",
+        "完整", "剪辑", "混剪", "纯音乐", "伴奏", "歌词", "动态", "字幕", "official",
+        "music", "video", "audio",
+    ))
+    _NUM = re.compile(r"^\d{1,4}[pk]?$", re.IGNORECASE)
+
+    @classmethod
+    def _is_desc(cls, tok: str) -> bool:
+        low = tok.lower().strip("()（）[]【】「」")
+        if not low:
+            return True
+        if low in cls._WORDS or cls._NUM.match(low):
+            return True
+        # 中文词允许粘连（"修复版"、"完整版"、"动态歌词"）
+        return any(w in low for w in cls._WORDS if w not in ("mix",) and len(w) >= 2)
+
+    @classmethod
+    def _cut(cls, text: str) -> str:
+        toks = text.split()
+        while toks and cls._is_desc(toks[-1]):
+            toks.pop()
+        return " ".join(toks)
+
+    @classmethod
+    def sub(cls, _repl: str, text: str) -> str:
+        return cls._cut(text)
+
+    @classmethod
+    def search(cls, text: str):
+        cut = cls._cut(text)
+        return None if cut == text else True
+
+
+_TAIL_DESC_RE = _TailDesc
 _TAIL_FEAT_RE = re.compile(r"\s+(?:feat\.?|featuring|ft\.?)\s+.*$", re.IGNORECASE)
 # 尾部 Live 年份 / 官方MV 等描述词串。
 # ReDoS 修复（round 1）：旧版嵌套量词 (…(?:…)*)* 灾难回溯（'夜曲'+' 完整版'*8 实测 ~11s）。
 # 现为扁平结构：量词只作用于外层组，组内无非量化子组，长度天然线性。
-_TAIL_DESC_RE = re.compile(
-    r"\s*(?:live|mv|版|remix|mix|cover|官方|高清|超清|修复|完整|剪辑|混剪|纯音乐|伴奏|歌词|动态|字幕|"
-    r"\d{1,4}|official|music|video|audio)"
-    r"(?:\s*(?:live|mv|版|remix|mix|cover|官方|高清|超清|修复|完整|剪辑|混剪|纯音乐|伴奏|歌词|动态|字幕|"
-    r"\d{1,4}|official|music|video|audio))*\s*$",
-    re.IGNORECASE,
-)
 
 
 def _strip_outer_tags(text: str, always: bool = False) -> str:
@@ -285,3 +321,151 @@ def _artist_similarity(want_artist: str, cand_artist: str) -> float:
                 return 1.0
             best = max(best, difflib.SequenceMatcher(None, wt_key, ct_key).ratio())
     return best
+
+
+# ---------------------------------------------------------------------------
+# B 站视频标题解析：搜索结果的 artist 字段是 UP 主名，真歌手藏在标题里
+# （"周杰伦-夜曲「…」动态歌词" / "夜曲-周杰伦" / "Jay 周杰伦 - 夜曲"）。
+# 独立函数，不改动 clean_title 的既有语义。正则全部扁平（无嵌套量词）防 ReDoS。
+# ---------------------------------------------------------------------------
+_PVT_PIPE_RE = re.compile(r"\s*[｜|]\s*.*$")
+_PVT_SEP_RE = re.compile(r"\s*[-\u2013\u2014:：]\s*")
+_PVT_BOOK_BRACKET_RE = re.compile(r"[《]([^《》]{1,20})[》]")
+_PVT_QUOTE_BRACKET_RE = re.compile(r"\s*[「『【].*$")   # 歌词引文 / 标签：一律当尾部噪声
+_PVT_LEAD_LATIN_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._']*\s+")
+_PVT_LEFTOVER_RE = re.compile(r"[「」『丨｜《》【】]")
+# 描述词：命中即从该词起截断到行尾（零回溯：逐词扫描，不用正则量词）
+_PVT_DESC_WORDS = (
+    "mv", "live", "4k", "8k", "官方", "高清", "超清", "修复", "完整版", "剪辑", "混剪",
+    "动态歌词", "歌词版", "字幕", "封面", "纯音乐", "伴奏", "新专辑", "即将发行",
+    "无损音频", "hi-res", "hires", "remix", "feat", "ft", "prod",
+    "百万级", "录音棚", "试听", "棚试听", "动态", "歌词", "原声", " OST",
+)
+_PVT_RES_TOKEN = re.compile(r"^\d{3,4}p$", re.IGNORECASE)
+
+
+def _pvt_cut_at_descriptor(text: str) -> str:
+    """从第一个描述词起截断。按空格/中点切词，顺序扫描一次，O(n)。"""
+    tokens = re.split(r"\s+", text.strip())
+    out = []
+    for i, tok in enumerate(tokens):
+        low = tok.lower().strip("[]()（）【】「」")
+        hit = False
+        if low in _PVT_DESC_WORDS or _PVT_RES_TOKEN.match(low):
+            hit = True
+        else:
+            # 词内含描述词（"2160P修复版"、"MV版"、"动态歌词"）也视为描述
+            for w in _PVT_DESC_WORDS:
+                # CJK 描述词允许粘在一起（"百万级录音棚试听"）；ASCII 词要求长度接近（防 "live" 误伤 "liver"）
+                cjk = any("一" <= ch <= "鿿" for ch in w)
+                if w in low and (cjk or len(low) <= len(w) + 4):
+                    hit = True
+                    break
+        if hit:
+            break
+        out.append(tok)
+    return " ".join(out)
+
+
+
+def _pvt_is_songlike(seg: str) -> bool:
+    seg = seg.strip()
+    if not seg or len(seg) > 20:
+        return False
+    if re.fullmatch(r"[\d\s.]*", seg):
+        return False
+    return not _is_tag_word(seg.lower())
+
+
+def _pvt_clean_side(side: str) -> str:
+    """剥掉一侧里的：歌词引文/标签、feat.、尾部描述（MV/修复版/Live/分辨率…）、首尾括号块。"""
+    side = side.replace("丨", " ").replace("｜", " ")
+    side = _PVT_QUOTE_BRACKET_RE.sub("", side)
+    side = _TAIL_FEAT_RE.sub("", side)
+    side = _pvt_cut_at_descriptor(side)
+    side = _TAIL_DESC_RE.sub("", side)
+    side = _strip_outer_tags(side, always=True)
+    return _normalize_ws(side).strip(" -\u2013\u2014:：,，、")
+
+
+def _pvt_pick(left: str, right: str, hint_key: str) -> tuple:
+    """两段里选歌名：优先"短且非噪声"的一侧；UP 主名所在侧绝不可能是歌名。"""
+    l, r = _pvt_clean_side(left), _pvt_clean_side(right)
+    l_key, r_key = _norm_key(l), _norm_key(r)
+    if hint_key and l_key == hint_key and r:
+        return r, ""
+    if hint_key and r_key == hint_key and l:
+        return l, ""
+    if not l and r:
+        return r, ""
+    if not r and l:
+        return l, ""
+    l_noise, r_noise = _is_all_noise(l), _is_all_noise(r)
+    if l_noise and not r_noise:
+        return r, ""
+    if r_noise and not l_noise:
+        return l, ""
+    if len(l) <= len(r):
+        return l, r          # 左短 → 左是歌名，右是歌手
+    return r, l
+
+
+def parse_video_title(raw_title: str, artist_hint: str = "") -> tuple:
+    """从 B 站视频标题解析 (歌名, 歌手)。失败时退回 clean_title / clean_artist。"""
+    raw = _normalize_ws(raw_title or "")
+    if not raw:
+        return "", clean_artist(artist_hint)
+    hint_key = _norm_key(artist_hint or "")
+
+    # 丨 是 B 站常见的分隔符："《夜曲》周杰伦丨百万级录音棚试听" → 当空格处理，
+    # 让书名号后的歌手仍能被识别；后面的描述由 _pvt_cut_at_descriptor 处理。
+    raw = _normalize_ws(raw.replace("丨", " ").replace("｜", " "))
+    # 先剥歌词引文/【标签】和尾部描述（MV/修复版/新专辑《…》即将发行…），
+    # 否则描述里的 "-"（Hi-Res）和《》会被误当成歌手分隔符/歌名。
+    raw = _PVT_QUOTE_BRACKET_RE.sub("", raw)
+    raw = _TAIL_FEAT_RE.sub("", raw)
+    raw = _pvt_cut_at_descriptor(raw)
+    raw = _TAIL_DESC_RE.sub("", raw)
+    raw = _normalize_ws(raw).strip()
+
+    title, artist = "", ""
+
+    # 1) 优先按第一个分隔符切两段（"周杰伦-夜曲" / "夜曲-周杰伦" / "Jay 周杰伦 - 夜曲"）。
+    #    切分后每侧各自剥掉尾部 MV/修复版/歌词引文，避免后面的《别的歌》抢走歌名。
+    parts = _PVT_SEP_RE.split(raw, maxsplit=1)
+    if len(parts) == 2:
+        title, artist = _pvt_pick(parts[0], parts[1], hint_key)
+    else:
+        # 2) 无分隔符：《》书名号段最像歌名（B 站习惯用《》标歌名）
+        m = _PVT_BOOK_BRACKET_RE.search(raw)
+        if m and _pvt_is_songlike(m.group(1)):
+            title = m.group(1).strip()
+            # 书名号前 / 后紧邻的短词优先当歌手（《夜曲》周杰伦 / 周杰伦《夜曲》）
+            after = _pvt_clean_side(raw[m.end():])
+            before = _pvt_clean_side(raw[: m.start()])
+            for cand in (after, before):
+                if cand and len(cand) <= 12 and not _is_all_noise(cand):
+                    artist = cand
+                    break
+        else:
+            title = _pvt_clean_side(raw)
+
+    title = _pvt_clean_side(title)
+    artist = _pvt_clean_side(artist)
+
+    # 歌手侧去掉开头的拉丁艺名前缀："Jay 周杰伦" → "周杰伦"
+    if artist:
+        stripped = _PVT_LEAD_LATIN_RE.sub("", artist).strip()
+        if len(stripped) >= 2:
+            artist = stripped
+    # UP 主名不是歌手
+    if artist and hint_key and _norm_key(artist) == hint_key:
+        artist = ""
+
+    # 3) 兜底
+    if not title or len(title) > 40 or _PVT_LEFTOVER_RE.search(title):
+        fb = clean_title(raw_title or "", artist_hint)
+        title = fb if (fb and len(fb) <= 40 and not _PVT_LEFTOVER_RE.search(fb)) else ""
+    if not artist:
+        artist = clean_artist(artist_hint)
+    return title, artist

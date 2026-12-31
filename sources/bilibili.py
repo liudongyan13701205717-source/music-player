@@ -556,10 +556,12 @@ def get_lyrics_from_netease(artist: str, title: str) -> list:
     """从网易云获取歌词（免费，无需登录）。
     修复：搜索候选须经 core.lyricmatch.pick_best_match 验证，绝不取第一首凑数。"""
     import requests as _req
-    from core.lyricmatch import clean_artist, clean_title, pick_best_match
+    from core.lyricmatch import clean_artist, parse_video_title, pick_best_match
     try:
-        want_title = clean_title(title, artist)
-        want_artist = clean_artist(artist)
+        # B 站搜索结果的 artist 是 UP 主名，真歌手藏在标题里 → 用 parse_video_title
+        want_title, want_artist = parse_video_title(title, artist)
+        if not want_artist:
+            want_artist = clean_artist(artist)
         if not want_title:
             return []
 
@@ -655,10 +657,12 @@ def get_lyrics_from_qq(artist: str, title: str) -> list:
     """从QQ音乐获取歌词。
     修复：搜索候选须经 core.lyricmatch.pick_best_match 验证，绝不取第一首凑数。"""
     import requests as _req
-    from core.lyricmatch import clean_artist, clean_title, pick_best_match
+    from core.lyricmatch import clean_artist, parse_video_title, pick_best_match
     try:
-        want_title = clean_title(title, artist)
-        want_artist = clean_artist(artist)
+        # B 站搜索结果的 artist 是 UP 主名，真歌手藏在标题里 → 用 parse_video_title
+        want_title, want_artist = parse_video_title(title, artist)
+        if not want_artist:
+            want_artist = clean_artist(artist)
         if not want_title:
             return []
 

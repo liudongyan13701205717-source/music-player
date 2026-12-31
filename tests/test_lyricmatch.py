@@ -338,3 +338,78 @@ def test_lyrics_feedback_bad_request(client):
     assert r.status_code == 400
     r2 = client.post("/api/lyrics/feedback", json={"song_id": ""})
     assert r2.status_code == 400
+
+
+# ---------------------------------------------------------------------------
+# parse_video_title：B 站搜索结果的 artist 是 UP 主名，真歌手藏在标题里。
+# 以下 7 行是 "周杰伦 夜曲" 的真实搜索结果（2026-12-31 真机抓取）。
+# ---------------------------------------------------------------------------
+from core.lyricmatch import parse_video_title  # noqa: E402
+
+_PVT_ROWS = [
+    ("索性自挂东南枝", "周杰伦-夜曲「为你弹奏肖邦的夜曲 纪念我死去的爱情」动态歌词"),
+    ("十月Free-music", "《夜曲》周杰伦丨百万级录音棚试听丨"),
+    ("zyl2012_音乐无限", "周杰伦 - 夜曲 MV 2160P修复版 新专辑《最伟大的作品》即将发行"),
+    ("恐怖如斯的玄真子", "周杰伦《夜曲》"),
+    ("时光唱片行", "周杰伦《夜曲》 MV Hi-Res无损音频超清修复"),
+    ("如歌如梦", "夜曲-周杰伦"),
+    ("小陈凡凡", "Jay 周杰伦 - 夜曲"),
+]
+
+
+@pytest.mark.parametrize("artist,title", _PVT_ROWS)
+def test_parse_video_title_real_rows(artist, title):
+    assert parse_video_title(title, artist) == ("夜曲", "周杰伦")
+
+
+def test_parse_video_title_plain_title_keeps_artist_hint():
+    assert parse_video_title("大鱼", "周深") == ("大鱼", "周深")
+
+
+def test_parse_video_title_never_leaks_uploader_as_artist():
+    # UP 主名绝不能被当成歌手
+    for artist, title in _PVT_ROWS:
+        got_artist = parse_video_title(title, artist)[1]
+        assert got_artist != artist
+
+
+def test_parse_video_title_ascii_word_not_cut_by_live():
+    assert parse_video_title("Liverpool Sky", "x")[0] == "Liverpool Sky"
+
+
+def test_parse_video_title_empty():
+    assert parse_video_title("", "周深") == ("", "周深")
+
+
+@pytest.mark.parametrize("raw", [
+    "周杰伦-夜曲「" * 12 + "x",
+    "夜曲" + "1" * 30 + "x",
+    "MV " * 200 + "x",
+    "《" * 40 + "x",
+])
+def test_parse_video_title_no_redos(raw):
+    import time
+    t0 = time.perf_counter()
+    parse_video_title(raw, "x")
+    assert time.perf_counter() - t0 < 0.5
+
+
+def test_lyrics_sources_use_parse_video_title(monkeypatch):
+    """netease/qq 歌词搜索用解析后的 (歌名, 歌手) 发请求，而不是 UP 主名 + 原始标题。"""
+    import sources.bilibili as blib
+    seen = {}
+
+    class _Resp:
+        status_code = 200
+        def json(self):
+            return {"code": 200, "result": {"songs": []}}
+
+    def fake_get(url, **kw):
+        seen["params"] = kw.get("params")
+        return _Resp()
+
+    monkeypatch.setattr(blib.requests, "get", fake_get)
+    blib.get_lyrics_from_netease("索性自挂东南枝", "周杰伦-夜曲「为你弹奏肖邦的夜曲 纪念我死去的爱情」动态歌词")
+    q = (seen.get("params") or {}).get("s", "")
+    assert "周杰伦" in q and "夜曲" in q
+    assert "索性自挂东南枝" not in q and "「" not in q
