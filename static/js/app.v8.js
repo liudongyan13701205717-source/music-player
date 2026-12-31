@@ -729,9 +729,14 @@ window.__APP_VERSION = "20260606-commercial-polish";
     function toggleMode() {
       state.playMode = (state.playMode + 1) % 3;
       const iconIds = ['#i-shuffle', '#i-repeat', '#i-repeat-one'];
-      const names = ['随机', '顺序', '单曲'];
+      const names = ['随机播放', '顺序播放', '单曲循环'];
       var useEl = document.querySelector('#btnMode use');
       if (useEl) useEl.setAttribute('href', iconIds[state.playMode]);
+      var modeBtn = document.getElementById('btnMode');
+      if (modeBtn) {
+        modeBtn.setAttribute('aria-label', names[state.playMode]);
+        modeBtn.setAttribute('title', '播放模式（当前' + names[state.playMode] + '）');
+      }
       showToast('播放模式：' + names[state.playMode]);
     }
 

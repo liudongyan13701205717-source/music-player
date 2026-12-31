@@ -1765,12 +1765,28 @@ async function testMobile() {
 async function testIcons() {
   group('icons 图标规范');
   // 1) 渲染 2 张卡片后，三大区域按钮 textContent 无 emoji
-  const r = await runAsync('icons', `(() => {
+  const r = await runAsync('icons', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const emoji = /[\\u{1F300}-\\u{1FAFF}\\u2190-\\u21FF\\u2300-\\u23FF\\u25A0-\\u25FF\\u2600-\\u27BF]/u;
+    // 自检：emoji 正则本身必须能命中 🔍/🎧/😩 且放过纯中文
+    const rxOk = emoji.test('\\u{1F50D}') && emoji.test('\\u{1F3A7}') && emoji.test('\\u{1F629}') && !emoji.test('播放');
+    // 收藏心形：未收藏 → 描边 #i-heart；已收藏 → 实心 #i-heart-filled；toggle 后翻转
     renderSongs([
-      { id: 'bilibili_BVic1', _bvid: 'BVic1', platform: 'bilibili', title: '图标歌一', artist: '甲', duration: 180, cover_url: '' },
+      { id: 'bilibili_BVic1', _bvid: 'BVic1', platform: 'bilibili', title: '图标歌一', artist: '甲', duration: 180, cover_url: '', favorited: true },
       { id: 'bilibili_BVic2', _bvid: 'BVic2', platform: 'bilibili', title: '图标歌二', artist: '乙', duration: 180, cover_url: '' },
     ]);
-    const emoji = /\\u{1F300}-\\u{1FAFF}|\\u2600-\\u27BF|[\\u2190-\\u21FF\\u2300-\\u23FF\\u25A0-\\u25FF\\u2600-\\u26FF\\u2700-\\u27BF]/u;
+    const favHrefOf = i => { const c = document.querySelectorAll('#songList .song-card')[i]; const u = c && [...c.querySelectorAll('.action-btn.icon-only use')][1]; return u ? u.getAttribute('href') : null; };
+    const favHrefs = [favHrefOf(0), favHrefOf(1)];
+    const favBtn2 = document.querySelectorAll('#songList .song-card')[1] && [...document.querySelectorAll('#songList .song-card')[1].querySelectorAll('.action-btn.icon-only')][1];
+    let favAfterToggle = null;
+    if (favBtn2) { favBtn2.click(); await wait(400); favAfterToggle = favHrefOf(1); }
+    // 播放模式：aria-label 随模式翻转
+    const modeBtn = document.getElementById('btnMode');
+    const modeAria0 = modeBtn ? modeBtn.getAttribute('aria-label') : null;
+    if (modeBtn) modeBtn.click();
+    const modeAria1 = modeBtn ? modeBtn.getAttribute('aria-label') : null;
+    if (modeBtn) modeBtn.click(); modeBtn && modeBtn.click();
+    const modeAria0again = modeBtn ? modeBtn.getAttribute('aria-label') : null;
     const areas = ['playerBar', 'sidebar', 'songList'];
     const offenders = [];
     areas.forEach(id => {
@@ -1813,16 +1829,22 @@ async function testIcons() {
       spClose.click();
       closeResults.settings = !!sp.hasAttribute('hidden');
     } else { closeResults.settings = null; }
-    return { offenders, missingLabel, href0, href1, href2, closeResults };
+    return { rxOk, offenders, missingLabel, favHrefs, favAfterToggle, modeAria0, modeAria1, modeAria0again, href0, href1, href2, closeResults };
   })()`);
   if (!healthy(r) || !r.result) return;
   const s = r.result;
+  want(s.rxOk === true, 'emoji 正则自检：命中 🔍/🎧/😩、放过「播放」', s.rxOk);
   want((s.offenders || []).length === 0, '渲染后 #playerBar/#sidebar/#songList 按钮文字无 emoji 图标', s.offenders);
   want((s.missingLabel || []).length === 0, '#playerBar icon-only 按钮都有 aria-label', s.missingLabel);
   want(s.href0 && s.href1 && s.href0 !== s.href1 && s.href2 === s.href0,
        '网格切换按钮 <use href> 随切换翻转且可复原', { href0: s.href0, href1: s.href1, href2: s.href2 });
   want(s.closeResults.more === true, '#playerMorePop 有关闭按钮且点击后关闭', s.closeResults.more);
   want(s.closeResults.settings === true, '#settingsPop 有关闭按钮且点击后关闭', s.closeResults.settings);
+  want(s.favHrefs && s.favHrefs[0] === '#i-heart-filled', '已收藏卡初始为实心 #i-heart-filled', s.favHrefs);
+  want(s.favHrefs && s.favHrefs[1] === '#i-heart', '未收藏卡初始为描边 #i-heart', s.favHrefs);
+  want(s.favAfterToggle === '#i-heart-filled', '点击未收藏卡的心形后翻转为实心（toggleFavorite 换 href）', s.favAfterToggle);
+  want(s.modeAria0 === '随机播放' && s.modeAria1 === '顺序播放' && s.modeAria0again === '随机播放',
+       '播放模式按钮 aria-label 随模式翻转（随机/顺序/单曲循环）', { a0: s.modeAria0, a1: s.modeAria1, back: s.modeAria0again });
 }
 
 // =====================================================================
