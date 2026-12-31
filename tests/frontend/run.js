@@ -1760,6 +1760,72 @@ async function testMobile() {
 }
 
 // =====================================================================
+// icons：图标规范回归（无 emoji 图标 / icon-only 按钮可访问 / 切换与关闭）
+// =====================================================================
+async function testIcons() {
+  group('icons 图标规范');
+  // 1) 渲染 2 张卡片后，三大区域按钮 textContent 无 emoji
+  const r = await runAsync('icons', `(() => {
+    renderSongs([
+      { id: 'bilibili_BVic1', _bvid: 'BVic1', platform: 'bilibili', title: '图标歌一', artist: '甲', duration: 180, cover_url: '' },
+      { id: 'bilibili_BVic2', _bvid: 'BVic2', platform: 'bilibili', title: '图标歌二', artist: '乙', duration: 180, cover_url: '' },
+    ]);
+    const emoji = /\\u{1F300}-\\u{1FAFF}|\\u2600-\\u27BF|[\\u2190-\\u21FF\\u2300-\\u23FF\\u25A0-\\u25FF\\u2600-\\u26FF\\u2700-\\u27BF]/u;
+    const areas = ['playerBar', 'sidebar', 'songList'];
+    const offenders = [];
+    areas.forEach(id => {
+      const root = document.getElementById(id);
+      if (!root) return;
+      root.querySelectorAll('button').forEach(b => {
+        const t = (b.textContent || '').trim();
+        if (t && emoji.test(t)) offenders.push({ area: id, label: b.getAttribute('aria-label') || b.id, text: t.slice(0, 12) });
+      });
+    });
+    // 2) #playerBar 所有 icon-only 按钮（无可见文字）都有 aria-label
+    const bar = document.getElementById('playerBar');
+    const missingLabel = [];
+    if (bar) bar.querySelectorAll('button').forEach(b => {
+      const hasText = (b.textContent || '').trim().length > 0;
+      const hasIcon = !!b.querySelector('use');
+      if (!hasText && hasIcon && !(b.getAttribute('aria-label') || '').trim()) missingLabel.push(b.id);
+    });
+    // 3) 网格切换按钮 <use href> 随切换翻转
+    const tg = document.getElementById('viewToggleGrid');
+    const href0 = tg ? (tg.querySelector('use') || {}).getAttribute ? tg.querySelector('use').getAttribute('href') : null : null;
+    UIv2.toggleGrid();
+    const href1 = tg ? tg.querySelector('use').getAttribute('href') : null;
+    UIv2.toggleGrid();
+    const href2 = tg ? tg.querySelector('use').getAttribute('href') : null;
+    localStorage.removeItem('music_view_mode');
+    // 4) 弹层关闭按钮存在且能关闭
+    const closeResults = {};
+    const more = document.getElementById('playerMorePop');
+    const moreClose = document.getElementById('morePopClose');
+    if (more && moreClose) {
+      more.removeAttribute('hidden');
+      moreClose.click();
+      closeResults.more = !!more.hasAttribute('hidden');
+    } else { closeResults.more = null; }
+    const sp = document.getElementById('settingsPop');
+    const spClose = document.getElementById('settingsPopClose');
+    if (sp && spClose) {
+      sp.removeAttribute('hidden');
+      spClose.click();
+      closeResults.settings = !!sp.hasAttribute('hidden');
+    } else { closeResults.settings = null; }
+    return { offenders, missingLabel, href0, href1, href2, closeResults };
+  })()`);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want((s.offenders || []).length === 0, '渲染后 #playerBar/#sidebar/#songList 按钮文字无 emoji 图标', s.offenders);
+  want((s.missingLabel || []).length === 0, '#playerBar icon-only 按钮都有 aria-label', s.missingLabel);
+  want(s.href0 && s.href1 && s.href0 !== s.href1 && s.href2 === s.href0,
+       '网格切换按钮 <use href> 随切换翻转且可复原', { href0: s.href0, href1: s.href1, href2: s.href2 });
+  want(s.closeResults.more === true, '#playerMorePop 有关闭按钮且点击后关闭', s.closeResults.more);
+  want(s.closeResults.settings === true, '#settingsPop 有关闭按钮且点击后关闭', s.closeResults.settings);
+}
+
+// =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
@@ -1769,7 +1835,7 @@ const tests = { init: testInit, player: testPlayerControls, accent: testAccent, 
                 'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,
                 songmenu: testSongMenu, gridlist: testGridList, queue: testQueue, playlatch: testPlayLatch,
                 continue: testContinue, kbd: testKbd,
-                sleep: testSleep, mini: testMini, mobile: testMobile };
+                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons };
 const selected = Object.keys(tests).filter(k => !ONLYS.length || ONLYS.some(o => k.includes(o)));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLYS.join(' ')); process.exit(2); }
 
