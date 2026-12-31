@@ -1514,7 +1514,7 @@ select::-ms-expand { display: none; }
 .clear-btn.danger:hover { background: var(--danger, #ef4444); color: #fff; }
 
 /* ===== 无限滚动哨兵 / 提示 ===== */
-.search-sentinel { display: flex; justify-content: center; align-items: center; min-height: 56px; width: 100%; }
+.search-sentinel { display: flex; justify-content: center; align-items: center; min-height: 120px; width: 100%; }
 .search-more-hint { text-align: center; padding: 18px 0 28px; color: var(--text-dim); font-size: var(--fs-12); }
 .search-loading { display: inline-flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: var(--fs-13); }
 .search-loading .ic { width: 16px; height: 16px; }

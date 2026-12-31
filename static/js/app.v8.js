@@ -321,6 +321,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
     }
     // ===== 无限滚动：滚到底自动加载下一页 =====
     var _searchObserver = null;
+    var _searchScrollBound = false;
     function _ensureSearchSentinel(hasMore) {
       var list = document.getElementById('songList');
       if (!list) return;
@@ -336,17 +337,27 @@ window.__APP_VERSION = "20260606-commercial-polish";
       var sent = document.createElement('div');
       sent.id = 'searchSentinel'; sent.className = 'search-sentinel'; sent.setAttribute('aria-hidden', 'true');
       list.appendChild(sent);
+      // root 不绑定具体滚动容器（手机端可能是 body/window 在滚），用视口 + 300px 余量
       if (!_searchObserver && 'IntersectionObserver' in window) {
         _searchObserver = new IntersectionObserver(function (entries) {
           if (entries.some(function (e) { return e.isIntersecting; })) loadMoreSearch();
-        }, { root: document.getElementById('mainContent') || null, rootMargin: '200px' });
+        }, { root: null, rootMargin: '900px 0px' });
       }
       if (_searchObserver) _searchObserver.observe(sent);
-      else {
-        // 无 IntersectionObserver：点按钮加载
-        sent.textContent = '加载更多';
-        sent.style.cssText = 'text-align:center;padding:16px;color:var(--accent);cursor:pointer;';
-        sent.onclick = loadMoreSearch;
+      // 兜底：任何滚动来源（#mainContent / window / 父容器）都检查哨兵是否接近视口底部
+      if (!_searchScrollBound) {
+        _searchScrollBound = true;
+        var onScroll = function () {
+          if (state.searchLoading || !state.searchHasMore || state.currentView !== 'search') return;
+          var s2 = document.getElementById('searchSentinel');
+          if (!s2) return;
+          var r = s2.getBoundingClientRect();
+          if (r.top < window.innerHeight + 900 && r.bottom > -300) loadMoreSearch();
+        };
+        document.addEventListener('scroll', onScroll, true);   // capture：捕获所有容器的 scroll
+        window.addEventListener('scroll', onScroll, { passive: true });
+        // 触屏：手指抬起时也检查（部分 WebView 不派发 scroll）
+        document.addEventListener('touchend', function () { setTimeout(onScroll, 50); }, { passive: true });
       }
     }
     window.loadMoreSearch = loadMoreSearch;
