@@ -2088,6 +2088,58 @@ c.commit(); c.close()
 }
 
 // =====================================================================
+// B-12 笔记与标签（前端 + 既有后端端点）
+// =====================================================================
+async function testNoteTag() {
+  group('notetag 笔记与标签');
+  const r = await runAsync('notetag', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const out = {};
+    const song = { id: 'bilibili_BVnt01', title: '夜曲', artist: '周杰伦', platform: 'bilibili' };
+    out.hasApi = !!(window.UIv2 && typeof UIv2.openNoteTag === 'function');
+    // 打开面板
+    UIv2.openNoteTag(song); await wait(400);
+    const panel = document.getElementById('noteTagPanel');
+    out.panelVisible = panel ? !panel.hidden : false;
+    out.title = document.getElementById('noteTagTitle').textContent;
+    // 写笔记 → 保存 → 回读
+    const ta = document.getElementById('noteInput');
+    ta.value = '这首是录音室版';
+    document.getElementById('noteSaveBtn').click(); await wait(600);
+    // 加标签（含中文与 emoji）
+    const ti = document.getElementById('tagInput');
+    ti.value = '经典 🎵'; document.getElementById('tagAddBtn').click(); await wait(600);
+    ti.value = '夜曲'; document.getElementById('tagAddBtn').click(); await wait(600);
+    out.chips = [...document.querySelectorAll('#tagChips .tag-chip')].map(c => c.textContent.replace('×',''));
+    // 关闭再打开 → 数据还在（后端持久化）
+    document.getElementById('noteTagClose').click(); await wait(200);
+    out.closed = panel ? panel.hidden : null;
+    UIv2.openNoteTag(song); await wait(700);
+    out.noteReload = ta.value;
+    out.chipsReload = [...document.querySelectorAll('#tagChips .tag-chip')].map(c => c.textContent.replace('×',''));
+    // 删除一个标签
+    const x = document.querySelector('#tagChips .tag-chip-x');
+    if (x) { x.click(); await wait(600); }
+    out.chipsAfterDel = [...document.querySelectorAll('#tagChips .tag-chip')].map(c => c.textContent.replace('×',''));
+    // 清除笔记
+    document.getElementById('noteClearBtn').click(); await wait(500);
+    out.noteAfterClear = ta.value;
+    return out;
+  })()`, DEV_INIT);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(s.hasApi === true, 'UIv2.openNoteTag 已暴露', s.hasApi);
+  want(s.panelVisible === true && /夜曲/.test(s.title || ''), '面板打开且标题含歌名', s.title);
+  want(s.chips && s.chips.length === 2 && s.chips.some(t => /经典/.test(t)) && s.chips.some(t => /夜曲/.test(t)),
+       '标签含 CJK 与 emoji 均正确保存并显示', s.chips);
+  want(s.closed === true, '关闭按钮生效', s.closed);
+  want(s.noteReload === '这首是录音室版', '重新打开后笔记仍在（后端持久化）', s.noteReload);
+  want(s.chipsReload && s.chipsReload.length === 2, '重新打开后标签仍在', s.chipsReload);
+  want(s.chipsAfterDel && s.chipsAfterDel.length === 1, '删除标签后剩 1 个', s.chipsAfterDel);
+  want(s.noteAfterClear === '', '清除笔记后输入框为空', s.noteAfterClear);
+}
+
+// =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
@@ -2097,7 +2149,7 @@ const tests = { init: testInit, player: testPlayerControls, accent: testAccent, 
                 'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,
                 songmenu: testSongMenu, gridlist: testGridList, queue: testQueue, playlatch: testPlayLatch,
                 continue: testContinue, kbd: testKbd,
-                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons, share: testShare, viz3: testViz3, 'float-lyrics': testFloatLyrics, smart: testSmart };
+                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons, share: testShare, viz3: testViz3, 'float-lyrics': testFloatLyrics, smart: testSmart, notetag: testNoteTag };
 const selected = Object.keys(tests).filter(k => !ONLYS.length || ONLYS.some(o => k.includes(o)));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLYS.join(' ')); process.exit(2); }
 

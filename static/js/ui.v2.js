@@ -125,6 +125,7 @@
     { action: 'info', label: '歌曲信息', icon: '#i-info', test: function () { return true; } },
     { action: 'insert-next', label: '插入下一首', icon: '#i-next', test: function () { return true; } },
     { action: 'playlist', label: '加入歌单', icon: '#i-folder', test: function () { return true; } },
+    { action: 'note-tag', label: '笔记与标签', icon: '#i-note', test: function () { return true; } },
   ];
 
   function isMobileViewport() {
@@ -187,6 +188,7 @@
     else if (action === 'download-mp4' && typeof window.downloadSong === 'function') window.downloadSong(song, 'mp4');
     else if (action === 'info' && typeof window.showSongInfo === 'function') window.showSongInfo(song);
     else if (action === 'insert-next') UIv2.insertNext(song);
+    else if (action === 'note-tag') UIv2.openNoteTag(song);
     else if (action === 'playlist' && typeof window.addSongToPlaylist === 'function') {
       window.addSongToPlaylist({ id: song._bvid ? 'bilibili_' + song._bvid : song.id, title: song.title || '', artist: song.artist || '', cover_url: song.cover_url || '', duration: song.duration || 0 });
     }
@@ -1181,6 +1183,106 @@
     }).catch(function () { renderSmartRow(); });
   }
 
+  // ===== B-12 笔记与标签（后端：/api/my/notes、/api/my/tags，设备桶匿名）=====
+  var _noteTagSong = null;
+  function _ntApi(url, opts) {
+    var f = (typeof window.apiFetch === 'function') ? window.apiFetch : function (u, o) { return fetch(u, o); };
+    return f(url, opts || {}).then(function (r) { return r.json(); });
+  }
+  function _ntClose() {
+    var p = document.getElementById('noteTagPanel');
+    if (p) p.hidden = true;
+    _noteTagSong = null;
+  }
+  function _ntRenderTags(tags) {
+    var box = document.getElementById('tagChips');
+    if (!box) return;
+    box.innerHTML = '';
+    (tags || []).forEach(function (t) {
+      var chip = document.createElement('span');
+      chip.className = 'tag-chip';
+      chip.textContent = t;
+      var x = document.createElement('button');
+      x.className = 'tag-chip-x';
+      x.setAttribute('aria-label', '删除标签 ' + t);
+      x.textContent = '×';
+      x.addEventListener('click', function () { _ntDeleteTag(t); });
+      chip.appendChild(x);
+      box.appendChild(chip);
+    });
+  }
+  function _ntLoad(song) {
+    var sid = song.id || '';
+    _ntApi('/api/my/notes?song_id=' + encodeURIComponent(sid)).then(function (d) {
+      var ta = document.getElementById('noteInput');
+      if (ta) ta.value = (d && d.notes && d.notes[0] && d.notes[0].note) || '';
+    }).catch(function () {});
+    _ntApi('/api/my/tags?song_id=' + encodeURIComponent(sid)).then(function (d) {
+      _ntRenderTags((d && d.tags) || []);
+    }).catch(function () {});
+  }
+  function _ntSaveNote() {
+    var song = _noteTagSong; var ta = document.getElementById('noteInput');
+    if (!song || !ta) return;
+    _ntApi('/api/my/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ song_id: song.id, note: ta.value }) })
+      .then(function () { if (typeof window.showToast === 'function') window.showToast('笔记已保存'); })
+      .catch(function () { if (typeof window.showToast === 'function') window.showToast('保存失败'); });
+  }
+  function _ntClearNote() {
+    var song = _noteTagSong; var ta = document.getElementById('noteInput');
+    if (!song) return;
+    _ntApi('/api/my/notes?song_id=' + encodeURIComponent(song.id), { method: 'DELETE' })
+      .then(function () { if (ta) ta.value = ''; if (typeof window.showToast === 'function') window.showToast('笔记已清除'); })
+      .catch(function () {});
+  }
+  function _ntAddTag() {
+    var song = _noteTagSong; var inp = document.getElementById('tagInput');
+    if (!song || !inp) return;
+    var tag = inp.value.trim();
+    if (!tag) return;
+    _ntApi('/api/my/tags', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ song_id: song.id, tag: tag }) })
+      .then(function (d) { inp.value = ''; _ntRenderTags((d && d.tags) || []); })
+      .catch(function () {});
+  }
+  function _ntDeleteTag(tag) {
+    var song = _noteTagSong;
+    if (!song) return;
+    _ntApi('/api/my/tags?song_id=' + encodeURIComponent(song.id) + '&tag=' + encodeURIComponent(tag), { method: 'DELETE' })
+      .then(function () { return _ntApi('/api/my/tags?song_id=' + encodeURIComponent(song.id)); })
+      .then(function (d) { _ntRenderTags((d && d.tags) || []); })
+      .catch(function () {});
+  }
+  function openNoteTag(song) {
+    var p = document.getElementById('noteTagPanel');
+    if (!p) return;
+    _noteTagSong = song;
+    var title = document.getElementById('noteTagTitle');
+    if (title) title.textContent = '笔记与标签 · ' + (song.title || '');
+    var ta = document.getElementById('noteInput');
+    if (ta) ta.value = '';
+    _ntRenderTags([]);
+    p.hidden = false;
+    _ntLoad(song);
+  }
+
+
+  // B-12 面板绑定（只绑一次）
+  (function bindNoteTag() {
+    var p = document.getElementById('noteTagPanel');
+    if (!p) return;
+    var close = document.getElementById('noteTagClose');
+    if (close) close.addEventListener('click', _ntClose);
+    var save = document.getElementById('noteSaveBtn');
+    if (save) save.addEventListener('click', _ntSaveNote);
+    var clear = document.getElementById('noteClearBtn');
+    if (clear) clear.addEventListener('click', _ntClearNote);
+    var add = document.getElementById('tagAddBtn');
+    if (add) add.addEventListener('click', _ntAddTag);
+    var inp = document.getElementById('tagInput');
+    if (inp) inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); _ntAddTag(); } });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !p.hidden) _ntClose(); });
+  })();
+
   window.UIv2 = {
     toggleSettings: toggleSettings,
     openPop: openPop,
@@ -1214,6 +1316,7 @@
     initSmart: initSmart,
     buildSmart: buildSmart,
     setSmartRule: setSmartRule,
-    getSmartRule: getSmartRule
+    getSmartRule: getSmartRule,
+    openNoteTag: openNoteTag
   };
 })();

@@ -1477,3 +1477,31 @@ select::-ms-expand { display: none; }
 .smart-chip:hover { border-color: var(--accent); color: var(--accent); }
 .smart-chip.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 @media (max-width: 767px) { .smart-chip { min-height: 44px; } }
+
+/* ===== B-12 笔记与标签面板 ===== */
+#noteTagPanel {
+  position: fixed; right: 16px; top: 80px; z-index: 960;
+  width: 320px; max-width: 92vw; max-height: 70vh; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-card); padding: 14px;
+  box-shadow: 0 8px 30px rgba(0,0,0,0.35);
+}
+#noteTagPanel[hidden] { display: none; }
+#noteInput, #tagInput {
+  width: 100%; background: var(--input-bg); border: 1px solid var(--border);
+  border-radius: var(--radius-btn); color: var(--text);
+  font-size: var(--fs-13); padding: 8px; font-family: inherit;
+}
+#noteInput { resize: vertical; min-height: 70px; }
+#tagInput { flex: 1; min-height: 36px; }
+.tag-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.tag-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 8px; background: var(--input-bg);
+  border: 1px solid var(--border); border-radius: 999px;
+  font-size: var(--fs-12); color: var(--text);
+}
+.tag-chip-x { background: transparent; border: none; color: var(--text-dim); cursor: pointer; padding: 0 2px; font-size: 14px; }
+.tag-chip-x:hover { color: var(--danger, #ef4444); }
+#noteTagPanel .sched-row { display: flex; gap: 6px; margin: 8px 0; }
+@media (max-width: 767px) { #noteTagPanel { right: 4vw; left: 4vw; width: auto; top: 60px; } #tagInput { min-height: 44px; } }

@@ -365,6 +365,25 @@
     </div>
     <div id="lyricsContent" style="font-size:0.85rem;line-height:1.9;color:var(--text-dim);">暂无歌词</div>
   </div>
+  <!-- B-12 笔记与标签面板 -->
+  <div id="noteTagPanel" hidden role="dialog" aria-label="笔记与标签">
+    <div class="pop-head">
+      <span class="pop-head-title" id="noteTagTitle">笔记与标签</span>
+      <button class="icon-btn pop-close" id="noteTagClose" aria-label="关闭笔记与标签" title="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="pop-label">笔记</div>
+    <textarea id="noteInput" rows="3" placeholder="写点笔记（歌词、版本、来源…）" aria-label="歌曲笔记"></textarea>
+    <div class="sched-row">
+      <button id="noteSaveBtn" class="sched-btn primary" aria-label="保存笔记">保存笔记</button>
+      <button id="noteClearBtn" class="sched-btn" aria-label="清除笔记">清除</button>
+    </div>
+    <div class="pop-label">标签</div>
+    <div id="tagChips" class="tag-chips"></div>
+    <div class="sched-row">
+      <input id="tagInput" type="text" maxlength="32" placeholder="输入标签，回车添加" aria-label="新标签" />
+      <button id="tagAddBtn" class="sched-btn" aria-label="添加标签">添加</button>
+    </div>
+  </div>
   <!-- B-14 悬浮歌词：可拖动的小窗，显示当前对齐的歌词行（不是系统级桌面悬浮窗） -->
   <div id="floatLyrics" hidden aria-live="polite">
     <div id="floatLyricsHandle" title="拖动移动"><svg class="ic"><use href="#i-float-lyrics"/></svg><span>歌词</span></div>
