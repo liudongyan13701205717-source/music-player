@@ -1283,6 +1283,82 @@
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !p.hidden) _ntClose(); });
   })();
 
+
+  // ===== F6 数据同步（导出/导入）=====
+  function _dlHeaders() {
+    var h = {};
+    try { if (typeof window.getDeviceId === 'function' && window.getDeviceId()) h['X-Device-Id'] = window.getDeviceId(); } catch (e) {}
+    return h;
+  }
+  function exportData() {
+    return fetch('/api/v1/export?format=json', { headers: _dlHeaders() })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var blob = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' });
+        _downloadBlob(blob, 'music-export.json');
+        var n = (d.favorites || []).length + (d.play_stats || []).length;
+        _toast('已导出 ' + (d.favorites || []).length + ' 首收藏、' + (d.playlists || []).length + ' 个歌单、' + (d.play_stats || []).length + ' 条记录');
+        return d;
+      })
+      .catch(function () { _toast('导出失败'); return null; });
+  }
+  function importData(file) {
+    if (!file) return Promise.resolve(null);
+    var fd = new FormData();
+    fd.append('file', file, file.name);
+    return fetch('/api/v1/import', { method: 'POST', body: fd, headers: _dlHeaders() })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.success) {
+          var im = d.imported || {};
+          _toast('导入完成：收藏 ' + (im.favorites || 0) + '、歌单 ' + (im.playlists || 0) + '、记录 ' + (im.play_stats || 0) + '（跳过 ' + (d.skipped || 0) + '）');
+        } else {
+          _toast('导入失败：' + ((d && d.error) || '未知错误'));
+        }
+        return d;
+      })
+      .catch(function () { _toast('导入失败'); return null; });
+  }
+  (function bindSync() {
+    var ex = document.getElementById('syncExportBtn');
+    if (ex) ex.addEventListener('click', function () { exportData(); });
+    var im = document.getElementById('syncImportBtn');
+    var inp = document.getElementById('importFileInput');
+    if (im && inp) {
+      im.addEventListener('click', function () { inp.value = ''; inp.click(); });
+      inp.addEventListener('change', function () { if (inp.files && inp.files[0]) importData(inp.files[0]); });
+    }
+  })();
+
+  // ===== B-11 缓存管理（下载记录视图）=====
+  function _fmtBytes(n) {
+    n = Number(n) || 0;
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+    return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+  }
+  function refreshCacheInfo() {
+    var label = document.getElementById('cacheSizeLabel');
+    var bar = document.getElementById('cacheToolbar');
+    if (!label) return Promise.resolve();
+    if (bar) bar.style.display = 'flex';
+    return fetch('/api/my/cache', { headers: _dlHeaders() }).then(function (r) { return r.json(); }).then(function (d) {
+      label.textContent = '缓存 ' + _fmtBytes(d.total_bytes) + (d.count ? ' · ' + d.count + ' 个文件' : '');
+      return d;
+    }).catch(function () { label.textContent = '缓存 —'; return null; });
+  }
+  (function bindCache() {
+    var btn = document.getElementById('cacheClearBtn');
+    if (btn) btn.addEventListener('click', function () {
+      if (typeof window.confirm === 'function' && !window.confirm('确定清理下载缓存？进行中的下载任务不受影响。')) return;
+      fetch('/api/my/cache/clear', { method: 'POST', headers: _dlHeaders() }).then(function (r) { return r.json(); }).then(function (d) {
+        _toast('已清理 ' + ((d && d.deleted) || 0) + ' 个文件' + (d && d.skipped ? '（跳过 ' + d.skipped + ' 个进行中）' : ''));
+        refreshCacheInfo();
+      }).catch(function () { _toast('清理失败'); });
+    });
+  })();
+
   window.UIv2 = {
     toggleSettings: toggleSettings,
     openPop: openPop,
@@ -1317,6 +1393,9 @@
     buildSmart: buildSmart,
     setSmartRule: setSmartRule,
     getSmartRule: getSmartRule,
-    openNoteTag: openNoteTag
+    openNoteTag: openNoteTag,
+    exportData: exportData,
+    importData: importData,
+    refreshCacheInfo: refreshCacheInfo
   };
 })();

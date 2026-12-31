@@ -2140,6 +2140,55 @@ async function testNoteTag() {
 }
 
 // =====================================================================
+// F6 数据同步（导出/导入 UI）+ B-11 缓存管理
+// =====================================================================
+async function testSyncCache() {
+  group('sync-cache 数据同步与缓存');
+  const r = await runAsync('synccache', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const out = {};
+    document.getElementById('settingsBtn').click(); await wait(300);
+    out.section = !!document.getElementById('syncSection');
+    out.btns = ['syncExportBtn','syncImportBtn','importFileInput'].map(id => !!document.getElementById(id));
+    out.aria = [document.getElementById('syncExportBtn'), document.getElementById('syncImportBtn')].map(b => b ? (b.getAttribute('aria-label') || '') : '');
+    // 导出：拦截下载 + 读取 blob 内容
+    window.__dl2 = null;
+    const origCreate = URL.createObjectURL;
+    URL.createObjectURL = function(blob) { window.__dl2 = blob; blob.text().then(t => { window.__dl2text = t; }); return 'blob:stub'; };
+    HTMLAnchorElement.prototype.click = function() { window.__anchorName = this.getAttribute('download') || ''; };
+    await UIv2.exportData(); await wait(600);
+    out.dlName = window.__anchorName || '';
+    let parsed = null; try { parsed = JSON.parse(window.__dl2text || 'null'); } catch (e) {}
+    out.exportShape = parsed ? { version: parsed.version, has: ['favorites','playlists','play_stats','device_id'].every(k => k in parsed) } : null;
+    // 导入：用刚导出的 JSON 再导回去（全 skip）
+    const file = new File([window.__dl2text || '{}'], 'music-export.json', { type: 'application/json' });
+    const res = await UIv2.importData(file); await wait(300);
+    out.importRes = res ? { success: res.success, imported: res.imported } : null;
+    out.toastImport = document.getElementById('toast').textContent;
+    // 缓存：进入下载记录视图 → 工具条可见 + 标签非空
+    document.querySelector('.quick-link[data-view="downloads"]').click(); await wait(800);
+    out.cacheBarVisible = getComputedStyle(document.getElementById('cacheToolbar')).display !== 'none';
+    out.cacheLabel = document.getElementById('cacheSizeLabel').textContent;
+    window.confirm = () => true;
+    document.getElementById('cacheClearBtn').click(); await wait(700);
+    out.toastCache = document.getElementById('toast').textContent;
+    URL.createObjectURL = origCreate;
+    return out;
+  })()`, DEV_INIT);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(s.section && s.btns.every(Boolean), '设置弹层有「数据同步」区与导出/导入按钮', s);
+  want(s.aria.every(a => a.length > 0), '导出/导入按钮有 aria-label', s.aria);
+  want(s.dlName === 'music-export.json', '导出下载 music-export.json', s.dlName);
+  want(s.exportShape && s.exportShape.version === 1 && s.exportShape.has, '导出 JSON 含 version/favorites/playlists/play_stats/device_id', s.exportShape);
+  want(s.importRes && s.importRes.success === true && s.importRes.imported && s.importRes.imported.favorites === 0,
+       '导入同设备导出的文件 → 成功且全部跳过（去重）', s.importRes);
+  want(/导入完成/.test(s.toastImport), '导入后 toast 显示结果', s.toastImport);
+  want(s.cacheBarVisible === true && /缓存/.test(s.cacheLabel), '下载记录视图显示缓存工具条与大小', s.cacheLabel);
+  want(/已清理/.test(s.toastCache), '清理缓存后 toast 提示', s.toastCache);
+}
+
+// =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
@@ -2149,7 +2198,7 @@ const tests = { init: testInit, player: testPlayerControls, accent: testAccent, 
                 'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,
                 songmenu: testSongMenu, gridlist: testGridList, queue: testQueue, playlatch: testPlayLatch,
                 continue: testContinue, kbd: testKbd,
-                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons, share: testShare, viz3: testViz3, 'float-lyrics': testFloatLyrics, smart: testSmart, notetag: testNoteTag };
+                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons, share: testShare, viz3: testViz3, 'float-lyrics': testFloatLyrics, smart: testSmart, notetag: testNoteTag, 'sync-cache': testSyncCache };
 const selected = Object.keys(tests).filter(k => !ONLYS.length || ONLYS.some(o => k.includes(o)));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLYS.join(' ')); process.exit(2); }
 

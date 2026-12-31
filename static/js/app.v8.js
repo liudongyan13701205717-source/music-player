@@ -1813,6 +1813,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
         loadRecommend();
       } else if (view === 'downloads') {
         loadDownloadRecords();
+        if (window.UIv2 && typeof UIv2.refreshCacheInfo === 'function') { try { UIv2.refreshCacheInfo(); } catch (e) {} }
       } else if (view === 'smart') {
         if (window.UIv2 && typeof UIv2.initSmart === 'function') { try { UIv2.initSmart(); } catch (e) {} }
       } else if (view === 'search') {

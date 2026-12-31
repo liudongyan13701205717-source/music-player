@@ -37,6 +37,7 @@
     <symbol id="i-gift" viewBox="0 0 24 24"><path d="M20 6h-2.18c.11-.31.18-.65.18-1a2.996 2.996 0 0 0-5.5-1.65l-.5.67-.5-.68C10.96 2.54 10.05 2 9 2 7.34 2 6 3.34 6 5c0 .35.07.69.18 1H4c-1.11 0-1.99.89-1.99 2L2 19c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-5-2c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zM9 4c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm11 15H4v-2h16v2zm0-5H4V8h5.08L7 10.83 8.62 12 11 8.76l1-1.36 1 1.36L15.38 12 17 10.83 14.92 8H20v6z"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></symbol>
     <symbol id="i-image" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zm7-18L5.33 8.67l1.41 1.42L11 5.83V16h2V5.83l4.26 4.26 1.41-1.42L12 2z"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></symbol>
     <symbol id="i-settings" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></symbol>
     <symbol id="i-more" viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></symbol>
@@ -128,6 +129,12 @@
       </select>
       <button onclick="clearDownloadRecords()" id="dlClearBtn" class="dl-clear">清空记录</button>
     </div>
+    <!-- B-11 缓存管理（下载记录视图内显示）：总大小 + 清理缓存 -->
+    <div id="cacheToolbar" class="dl-toolbar" style="display:none;">
+      <span id="cacheSizeLabel" class="dl-cache-size" aria-live="polite">缓存 0 B</span>
+      <button id="cacheClearBtn" class="dl-clear" aria-label="清理下载缓存" title="删除已下载的临时文件（进行中的任务不受影响）">清理缓存</button>
+    </div>
+    <input type="file" id="importFileInput" accept=".json,.m3u,.m3u8" hidden aria-label="选择导入文件" />
   </nav>
 
   <!-- 主内容区 -->
@@ -295,6 +302,15 @@
         <button id="btnShareImage" class="sched-btn" aria-label="生成分享图" title="生成封面拼图分享图"><svg class="ic"><use href="#i-image"/></svg><span>分享图</span></button>
         <button id="btnShareNative" class="sched-btn" aria-label="系统分享" title="调用系统分享"><svg class="ic"><use href="#i-share"/></svg><span>分享</span></button>
       </div>
+    </div>
+    <!-- F6 数据同步：整设备数据导出/导入（跨设备迁移、备份） -->
+    <div class="share-section" id="syncSection">
+      <div class="pop-label">数据同步</div>
+      <div class="sched-row share-btns">
+        <button id="syncExportBtn" class="sched-btn" aria-label="导出全部数据" title="导出收藏、歌单、播放记录为 JSON"><svg class="ic"><use href="#i-download"/></svg><span>导出数据</span></button>
+        <button id="syncImportBtn" class="sched-btn" aria-label="导入数据" title="从导出的 JSON 或 M3U 文件导入（合并，不重复）"><svg class="ic"><use href="#i-upload"/></svg><span>导入数据</span></button>
+      </div>
+      <div class="sched-note">导出文件包含收藏、歌单、播放记录；导入时同名的歌单会合并，已有的歌曲自动跳过。</div>
     </div>
   </div>
 

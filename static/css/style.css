@@ -1505,3 +1505,6 @@ select::-ms-expand { display: none; }
 .tag-chip-x:hover { color: var(--danger, #ef4444); }
 #noteTagPanel .sched-row { display: flex; gap: 6px; margin: 8px 0; }
 @media (max-width: 767px) { #noteTagPanel { right: 4vw; left: 4vw; width: auto; top: 60px; } #tagInput { min-height: 44px; } }
+
+/* ===== F6 数据同步 / B-11 缓存工具条 ===== */
+.dl-cache-size { flex: 1; font-size: var(--fs-12); color: var(--text-dim); align-self: center; white-space: nowrap; }
