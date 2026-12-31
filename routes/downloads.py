@@ -90,6 +90,120 @@ def api_download():
     return jsonify({"error": "不支持的平台"}), 400
 
 
+_YTDLP_QUALITY = {"128": "128", "192": "192", "320": "320"}
+
+
+def _download_via_ytdlp(song_id: str, title: str, is_video: bool = False, quality: str = "192"):
+    """B 站音视频下载：yt-dlp 抽取 → ffmpeg 转 MP3（写 ID3 标签 + 内嵌歌词）/ 直接 MP4。
+
+    该函数在重试层重构（180001b）时被误删，调用点仍在，导致 B 站 MP3/MP4 下载
+    全部 500（NameError）。此处按根提交实现恢复，并补上调用点已传的 quality 参数、
+    ID3 标签写入与下载后临时文件清理。
+    """
+    try:
+        from yt_dlp import YoutubeDL
+    except Exception as e:
+        return jsonify({"error": f"下载组件缺失: {e}"}), 500
+    url = f"https://www.bilibili.com/video/{song_id}"
+    cookie_str = ""
+    try:
+        from sources.bilibili import get_cookie_string as _gcs
+        cookie_str = _gcs() or ""
+    except Exception:
+        pass
+    ydl_opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "overwrites": True,
+        "noplaylist": True,
+        "geo_bypass": True,
+        "referer": "https://www.bilibili.com/",
+        "http_headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+        },
+        "merge_output_format": "mp4",
+    }
+    if cookie_str:
+        ydl_opts["http_headers"]["Cookie"] = cookie_str
+    if is_video:
+        ydl_opts.update({
+            "format": "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
+            "outtmpl": os.path.join(MP4_TMP_DIR, f"{song_id}.%(ext)s"),
+        })
+    else:
+        q = _YTDLP_QUALITY.get(str(quality or "192"), "192")
+        ydl_opts.update({
+            "format": "bestaudio/best",
+            "outtmpl": os.path.join(MP4_TMP_DIR, f"{song_id}.%(ext)s"),
+            "postprocessors": [
+                {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": q}
+            ],
+        })
+    safe_title = (title or song_id).replace(" ", "_")
+    safe_title = re.sub(r"[^\w\-_\. ]", "", safe_title)[:50] or song_id
+    out_path = None
+    try:
+        with YoutubeDL(ydl_opts) as ydl:
+            ydl.extract_info(url, download=True)
+            # 后处理后扩展名可能变化：按 song_id 前缀找最新文件
+            cands = [f for f in os.listdir(MP4_TMP_DIR) if f.startswith(song_id)]
+            if not cands:
+                return jsonify({"error": "文件生成失败"}), 502
+            if is_video:
+                vids = [f for f in cands if f.lower().endswith(".mp4")] or cands
+                out_path = os.path.join(MP4_TMP_DIR, max(vids, key=lambda f: os.path.getmtime(os.path.join(MP4_TMP_DIR, f))))
+            else:
+                mp3s = [f for f in cands if f.lower().endswith(".mp3")]
+                if not mp3s:
+                    return jsonify({"error": "转码失败"}), 502
+                out_path = os.path.join(MP4_TMP_DIR, max(mp3s, key=lambda f: os.path.getmtime(os.path.join(MP4_TMP_DIR, f))))
+    except Exception as e:
+        return jsonify({"error": f"下载失败: {str(e)[:160]}"}), 502
+    if not out_path or not os.path.exists(out_path):
+        return jsonify({"error": "文件生成失败"}), 502
+
+    ext = os.path.splitext(out_path)[1].lower()
+    if not is_video:
+        # ID3 标签：标题用清洗后的歌名（B 站标题噪音大），歌手用解析出的真歌手
+        try:
+            from core.tags import write_audio_tags
+            from core.lyricmatch import parse_video_title
+            artist_hint = request.args.get("artist", "")
+            clean_t, clean_a = parse_video_title(title or "", artist_hint)
+            lyrics_lines = None
+            try:
+                from sources.bilibili import get_lyrics_multi
+                lyrics_lines = get_lyrics_multi(clean_a or artist_hint, clean_t) or None
+            except Exception:
+                lyrics_lines = None
+            cover_bytes, cover_mime = None, "image/jpeg"
+            cover_url = request.args.get("cover_url", "")
+            if cover_url:
+                try:
+                    if cover_url.startswith("//"):
+                        cover_url = "https:" + cover_url
+                    r = requests.get(cover_url, timeout=6, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://www.bilibili.com/"})
+                    if r.ok and r.headers.get("Content-Type", "").startswith("image/"):
+                        cover_bytes, cover_mime = r.content, r.headers.get("Content-Type")
+                except Exception:
+                    cover_bytes = None
+            write_audio_tags(out_path, clean_t or title, clean_a or artist_hint, lyrics_lines, cover_bytes, cover_mime)
+        except Exception:
+            pass
+
+    mime = "video/mp4" if ext == ".mp4" else "audio/mpeg"
+    final_name = f"{safe_title}{ext}"
+    resp = flask_send_file(out_path, mimetype=mime, as_attachment=True, download_name=final_name)
+    # 发送完再清理（90s 延迟支持断线重试）
+    try:
+        _schedule_cleanup(out_path, "dl-" + secrets.token_hex(6), delay=90)
+    except Exception:
+        pass
+    return resp
+
+
 def _download_direct(platform: str, song_id: str, title: str):
     """网易云 MP3 下载：解析直链 → 服务端拉流 → attachment 回传（记录下载）"""
     from sources import get_provider
