@@ -553,16 +553,19 @@ def get_bilibili_lyrics(bvid: str, aid: str = "") -> list:
 
 
 def get_lyrics_from_netease(artist: str, title: str) -> list:
-    """从网易云获取歌词（免费，无需登录）"""
+    """从网易云获取歌词（免费，无需登录）。
+    修复：搜索候选须经 core.lyricmatch.pick_best_match 验证，绝不取第一首凑数。"""
     import requests as _req
+    from core.lyricmatch import clean_artist, clean_title, pick_best_match
     try:
-        clean_title, clean_artist = _clean_artist_title(artist, title)
-        if not clean_title:
+        want_title = clean_title(title, artist)
+        want_artist = clean_artist(artist)
+        if not want_title:
             return []
 
-        query = clean_title
-        if clean_artist:
-            query = clean_artist + ' ' + clean_title
+        query = want_title
+        if want_artist:
+            query = want_artist + ' ' + want_title
         resp = _req.get(
             "https://music.163.com/api/search/get",
             params={"type": "1", "limit": "5", "s": query},
@@ -578,9 +581,18 @@ def get_lyrics_from_netease(artist: str, title: str) -> list:
         if not songs:
             return []
 
-        song_id = songs[0].get("id")
+        # 候选验证：清洗后的歌名/歌手与搜索结果比对，不匹配则宁可无词也不错词
+        candidates = []
+        for s in songs[:5]:
+            cand_artist = "/".join(a.get("name", "") for a in (s.get("artists") or s.get("artists") or []) if a.get("name")) or (s.get("artist") or "")
+            candidates.append({"title": s.get("name", ""), "artist": cand_artist, "_song": s})
+        best = pick_best_match(candidates, want_title, want_artist)
+        if not best:
+            return []
+        song_id = best["_song"].get("id")
         if not song_id:
             return []
+        get_lyrics_from_netease.last_matched = {"title": best["title"], "artist": best["artist"]}
 
         resp2 = _req.get(
             f"https://music.163.com/api/song/lyric?id={song_id}&lv=-1&tv=-1",
@@ -639,23 +651,26 @@ def _parse_lrc(lrc_text: str) -> list:
 
 
 def get_lyrics_from_qq(artist: str, title: str) -> list:
-    """从QQ音乐获取歌词"""
+    """从QQ音乐获取歌词。
+    修复：搜索候选须经 core.lyricmatch.pick_best_match 验证，绝不取第一首凑数。"""
     import requests as _req
+    from core.lyricmatch import clean_artist, clean_title, pick_best_match
     try:
-        clean_title, clean_artist = _clean_artist_title(artist, title)
-        if not clean_title:
+        want_title = clean_title(title, artist)
+        want_artist = clean_artist(artist)
+        if not want_title:
             return []
 
-        query = clean_title
-        if clean_artist:
-            query = clean_artist + ' ' + clean_title
-        
+        query = want_title
+        if want_artist:
+            query = want_artist + ' ' + want_title
+
         resp = _req.get(
             # 2026-12-26：旧接口 soso/fcgi-bin/client_search_cp 已下线（HTTP 500），改用当前 web 端的搜索接口
             "https://u.y.qq.com/cgi-bin/musicu.fcg",
             params={"data": json.dumps({
                 "req": {"module": "music.search.SearchCgiService", "method": "DoSearchForQQMusicMobile",
-                        "param": {"query": query, "num_per_page": 3, "page_num": 1, "search_type": 0}}
+                        "param": {"query": query, "num_per_page": 5, "page_num": 1, "search_type": 0}}
             }, ensure_ascii=False)},
             headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Referer": "https://y.qq.com/"},
             timeout=10
@@ -666,9 +681,19 @@ def get_lyrics_from_qq(artist: str, title: str) -> list:
         if not songs:
             return []
 
-        songmid = songs[0].get("mid")
+        # 候选验证：清洗后的歌名/歌手与搜索结果比对，不匹配则宁可无词也不错词
+        candidates = []
+        for s in songs[:5]:
+            singers = s.get("singer") or []
+            cand_artist = "/".join(x.get("name", "") for x in singers if x.get("name"))
+            candidates.append({"title": s.get("name", ""), "artist": cand_artist, "_song": s})
+        best = pick_best_match(candidates, want_title, want_artist)
+        if not best:
+            return []
+        songmid = best["_song"].get("mid")
         if not songmid:
             return []
+        get_lyrics_from_qq.last_matched = {"title": best["title"], "artist": best["artist"]}
 
         resp2 = _req.get(
             "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg",
@@ -760,11 +785,18 @@ def get_bilibili_subtitle(bvid: str) -> list:
 
 
 def get_lyrics_multi(artist: str, title: str) -> list:
-    """多源歌词：依次尝试QQ音乐、网易云"""
+    """多源歌词：依次尝试QQ音乐、网易云。
+    命中时把所选候选记到 last_matched（title/artist），供路由层透出给 UI。"""
     for func in [get_lyrics_from_qq, get_lyrics_from_netease]:
+        try:
+            func.last_matched = None
+        except AttributeError:
+            pass
         lyrics = func(artist, title)
         if lyrics:
+            get_lyrics_multi.last_matched = getattr(func, "last_matched", None) or {"title": "", "artist": ""}
             return lyrics
+    get_lyrics_multi.last_matched = None
     return []
 
 

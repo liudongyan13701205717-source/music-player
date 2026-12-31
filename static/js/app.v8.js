@@ -1827,7 +1827,31 @@ window.__APP_VERSION = "20260606-commercial-polish";
         '&title=' + encodeURIComponent(song.title || '')).then(r => r.json()).then(d => {
         var panel = document.getElementById('lyricsPanel');
         if (!panel) return;
+        // 歌词来源提示：展示实际匹配到的歌（错词时用户可反馈清缓存）
+        var src = document.getElementById('lyricsMatched');
+        if (src) src.remove();
         if (d.success && d.lyrics && d.lyrics.length > 0) {
+          if (d.matched_title) {
+            src = document.createElement('div');
+            src.id = 'lyricsMatched';
+            src.style.cssText = 'font-size:0.7rem;color:var(--text-dim);opacity:0.7;margin:-4px 0 6px 0;';
+            src.innerHTML = '歌词来源：' + escapeHtml(d.matched_title) +
+              (d.matched_artist ? ' - ' + escapeHtml(d.matched_artist) : '') +
+              ' <a href="javascript:void(0)" id="lyricsFbLink" style="font-size:0.68rem;margin-left:6px;">不对？反馈</a>';
+            var head = panel.querySelector('div');
+            if (head && head.nextSibling) panel.insertBefore(src, head.nextSibling);
+            else panel.appendChild(src);
+            var fb = document.getElementById('lyricsFbLink');
+            if (fb) fb.onclick = function() {
+              apiFetch(API + '/lyrics/feedback', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ song_id: sid, reason: 'wrong song' })
+              }).then(function() { loadLyrics(song); })
+                .catch(function() { showToast('反馈失败，请稍后再试'); });
+              showToast('已反馈，正在重新匹配歌词');
+            };
+          }
           var html = d.lyrics.map(function(l) {
             return '<div class="lyric-line" data-time="' + l.time + '">' + escapeHtml(l.text) + '</div>';
           }).join('');

@@ -1,4 +1,10 @@
-"""B-2 歌词：缓存优先，未命中调多源网络歌词并回写"""
+"""B-2 歌词：缓存优先，未命中调多源网络歌词并回写。
+
+修复「B 站的音乐它没有歌词，所以歌词都是错误的」：
+- 匹配层（core.lyricmatch）保证只缓存验证过的同首歌歌词，空/错结果不入缓存；
+- 响应携带 matched_title/matched_artist，UI 可展示实际匹配到的歌；
+- /api/lyrics/feedback 反馈错词 → 清缓存，下次加载重新搜索。
+"""
 from flask import Blueprint, jsonify, request
 
 from core.database import get_cached_lyrics, save_cached_lyrics
@@ -25,12 +31,15 @@ def api_lyrics():
     if bvid:
         cached = get_cached_lyrics(bvid)
         if cached:
-            return jsonify({"success": True, "lyrics": cached, "source": "cache", "msg": ""})
+            return jsonify({"success": True, "lyrics": cached, "source": "cache", "msg": "",
+                            "matched_title": "", "matched_artist": ""})
 
     # 网络多源
+    matched = {"title": "", "artist": ""}
     try:
         from sources.bilibili import get_lyrics_multi
         lyrics = get_lyrics_multi(artist, title)
+        matched = getattr(get_lyrics_multi, "last_matched", None) or {"title": "", "artist": ""}
     except Exception:
         lyrics = []
 
@@ -40,6 +49,26 @@ def api_lyrics():
                 save_cached_lyrics(bvid, "", title, artist, lyrics)
             except Exception:
                 pass
-        return jsonify({"success": True, "lyrics": lyrics, "source": "netease", "msg": ""})
+        return jsonify({"success": True, "lyrics": lyrics, "source": "netease", "msg": "",
+                        "matched_title": matched.get("title", ""),
+                        "matched_artist": matched.get("artist", "")})
 
-    return jsonify({"success": False, "lyrics": [], "source": "", "msg": "暂无歌词"})
+    return jsonify({"success": False, "lyrics": [], "source": "", "msg": "未找到匹配歌词",
+                    "matched_title": "", "matched_artist": ""})
+
+
+@bp.route("/api/lyrics/feedback", methods=["POST"])
+def api_lyrics_feedback():
+    """用户反馈歌词错了：清掉该 bvid 的缓存，下次加载会重新搜索。"""
+    data = request.get_json(silent=True) or {}
+    song_id = str(data.get("song_id") or "")
+    if not song_id:
+        return jsonify({"success": False, "msg": "缺少 song_id"}), 400
+    bvid = _extract_bvid(song_id)
+    deleted = False
+    try:
+        from core.database import delete_cached_lyrics
+        deleted = delete_cached_lyrics(bvid)
+    except Exception:
+        pass
+    return jsonify({"success": True, "deleted": bool(deleted), "msg": "已清除缓存，下次播放将重新匹配"})

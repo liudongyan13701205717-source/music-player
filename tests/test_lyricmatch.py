@@ -1,0 +1,291 @@
+"""core.lyricmatch 单元测试：B站标题清洗 + 候选匹配（TDD 先行）。
+
+复现用户反馈「B 站的音乐它没有歌词，所以歌词都是错误的」的根因：
+1. _clean_artist_title 只处理 ASCII 括号且在首个连字符处盲切；
+2. get_lyrics_from_netease/qq 直接取搜索第一首，零验证。
+"""
+import pytest
+
+from app import app  # noqa: E402  （conftest 已先设 MUSIC_DB_PATH）
+
+from core.lyricmatch import (
+    clean_artist,
+    clean_title,
+    pick_best_match,
+    title_similarity,
+)
+
+
+@pytest.fixture()
+def client():
+    return app.test_client()
+
+
+# ===== clean_title：控制器实测探针（根因 1）=====
+@pytest.mark.parametrize("raw,artist,want", [
+    # 「-」右边是歌名：左侧是歌手（带 【4K60帧】 前缀标签）
+    ("【4K60帧】周杰伦 - 夜曲 (超清修复版)", "周杰伦", "夜曲"),
+    # 紧凑连字符 + 【动态歌词】 尾部标签
+    ("周杰伦-夜曲【动态歌词】", "周杰伦", "夜曲"),
+    # 《》书名号内是歌名
+    ("林俊杰《修炼爱情》官方MV", "林俊杰", "修炼爱情"),
+    # 探针标题：光年之外
+    ("邓紫棋《光年之外》完整版", "邓紫棋", "光年之外"),
+    # 「周深」大鱼 周深 版《大鱼》海棠 → 标题含多余歌手名/「版」字与书名号并存
+    ("「周深」大鱼 周深 版《大鱼》海棠", "周深", "大鱼"),
+    # 尾部 Live 年份 + 官方MV 描述符
+    ("夜曲 Live 2023 官方MV", "周杰伦", "夜曲"),
+])
+def test_clean_title_probe_titles(raw, artist, want):
+    assert clean_title(raw, artist) == want, (raw, clean_title(raw, artist))
+
+
+def test_clean_title_keeps_hyphen_without_artist_match():
+    # 无歌手匹配时不得盲切连字符（"Jay-Chou" 风格歌名必须存活）
+    assert clean_title("Jay-Chou Style Song", "") == "Jay-Chou Style Song"
+    # 艺术家与左侧不匹配：保留原文（不猜测哪边是歌名）
+    assert clean_title("A-B-C", "邓紫棋") == "A-B-C"
+
+
+def test_clean_title_garbage_and_empty():
+    assert clean_title("", "任何") == ""
+    assert clean_title(None, "任何") == ""
+    assert clean_title("【4K60帧】", "任何") == ""
+    assert clean_title("  \u00a0 ", "任何") == ""
+    # 全是标签/描述词 → 空
+    assert clean_title("【MV】(Live) 官方MV", "") == ""
+
+
+def test_clean_title_strips_tag_noise():
+    # 词首标签（含内容）
+    assert clean_title("【高清修复】晴天", "周杰伦") == "晴天"
+    # nbsp 规范化
+    assert clean_title("晴天\u00a0\u00a0", "周杰伦") == "晴天"
+    # feat./prod. 尾部
+    assert clean_title("反方向的钟 feat. 周杰伦", "周杰伦") == "反方向的钟"
+    # remix 尾部（大小写不敏感）
+    assert clean_title("晴天 Remix", "周杰伦") == "晴天"
+
+
+# ===== clean_artist =====
+@pytest.mark.parametrize("raw,want", [
+    ("周杰伦", "周杰伦"),
+    ("周杰伦/费玉清", "周杰伦"),
+    ("周杰伦、费玉清", "周杰伦"),
+    ("周杰伦, 费玉清", "周杰伦"),
+    ("周杰伦 & 费玉清", "周杰伦"),
+    ("周杰伦 x 费玉清", "周杰伦"),
+    ("周杰伦 feat. 费玉清", "周杰伦"),
+    ("【官方】周杰伦", "周杰伦"),
+    ("「周深」", "周深"),
+    ("", ""),
+    (None, ""),
+])
+def test_clean_artist_table(raw, want):
+    assert clean_artist(raw) == want, (raw, clean_artist(raw))
+
+
+def test_clean_artist_ascii_paren_split():
+    # ASCII 括号注释 + 多人斜杠 → 取主（首个）歌手
+    assert clean_artist("周杰伦 (feat. 费玉清)/林俊杰") == "周杰伦"
+
+
+# ===== title_similarity =====
+def test_similarity_exact():
+    assert title_similarity("夜曲", "夜曲") == 1.0
+    assert title_similarity("  Ye  QU ", "yequ") == 1.0
+
+
+def test_similarity_containment():
+    s = title_similarity("夜曲", "夜曲 (超清修复版)")
+    assert s >= 0.8, s
+
+
+def test_similarity_far():
+    assert title_similarity("夜曲", "晴天") < 0.6
+    assert title_similarity("夜曲", "修炼爱情") < 0.6
+
+
+def test_similarity_fullwidth_and_punct():
+    # 全角→半角 + 标点/空白剥离
+    assert title_similarity("ｙｅｑｕ", "y e q u!") == 1.0
+    # 空 → 0
+    assert title_similarity("", "") == 0.0
+    assert title_similarity("abc", "") == 0.0
+
+
+# ===== pick_best_match =====
+def _cand(title, artist):
+    return {"title": title, "artist": artist}
+
+
+def test_pick_exact_match_wins():
+    cands = [_cand("晴天", "别人"), _cand("夜曲", "周杰伦")]
+    got = pick_best_match(cands, "夜曲", "周杰伦")
+    assert got is not None and got["title"] == "夜曲"
+
+
+def test_pick_reject_low_title_sim():
+    # 所有候选标题相似度 < 0.6 → None（宁缺勿错）
+    cands = [_cand("晴天", "周杰伦"), _cand("七里香", "周杰伦")]
+    assert pick_best_match(cands, "夜曲", "周杰伦") is None
+
+
+def test_pick_accept_high_title_sim_artist_mismatch():
+    # 标题精确（>=0.9）但歌手不同：接受（重名歌曲）
+    cands = [_cand("夜曲", "无名氏")]
+    got = pick_best_match(cands, "夜曲", "周杰伦")
+    assert got is not None and got["title"] == "夜曲"
+
+
+def test_pick_artist_token_slash():
+    # 候选 "A/B" 形式歌手：任一 token 命中想要歌手即可
+    cands = [_cand("千里之外", "周杰伦/费玉清")]
+    got = pick_best_match(cands, "千里之外", "周杰伦")
+    assert got is not None and got["title"] == "千里之外"
+
+
+def test_pick_artist_mismatch_and_title_mid():
+    # 标题相似度中等（0.6~0.9）且歌手不匹配 → 拒绝
+    cands = [_cand("夜曲钢琴版爵士", "无名氏")]
+    got = pick_best_match(cands, "夜曲", "周杰伦")
+    assert got is None
+
+
+def test_pick_ties_first():
+    cands = [_cand("夜曲", "周杰伦"), _cand("夜曲", "周杰伦")]
+    got = pick_best_match(cands, "夜曲", "周杰伦")
+    assert got is cands[0]
+
+
+def test_pick_empty_candidates():
+    assert pick_best_match([], "夜曲", "周杰伦") is None
+
+
+def test_pick_bilingual_tokens():
+    # 候选歌手 token 与想要歌手的相似度部分匹配（中文近形不同人）
+    cands = [_cand("大鱼", "周深"), _cand("大鱼", "周杰深")]
+    got = pick_best_match(cands, "大鱼", "周深")
+    assert got is not None and got["title"] == "大鱼"
+
+
+# ===== get_lyrics_from_netease 集成（monkeypatch，无网络）=====
+class _Resp:
+    def __init__(self, body, status=200):
+        self._body, self.status_code = body, status
+        self.text = body
+
+    def json(self):
+        import json as _json
+        return _json.loads(self._body)
+
+
+def test_netease_picks_third_not_first(monkeypatch):
+    """搜索第一首是错的歌、第三首是对的 → 必须返回第三首的歌词（根因 2）"""
+    import json as _json
+    import requests as _requests
+    import sources.bilibili as blib
+
+    search_body = _json.dumps({"code": 200, "result": {"songs": [
+        {"id": 11, "name": "晴天", "artist": [{"name": "周杰伦"}]},
+        {"id": 12, "name": "七里香", "artist": [{"name": "周杰伦"}]},
+        {"id": 13, "name": "夜曲", "artist": [{"name": "周杰伦"}]},
+    ]}})
+    lyric_bodies = {
+        "11": _json.dumps({"lrc": {"lyric": "[00:00.00]晴天歌词"}}),
+        "12": _json.dumps({"lrc": {"lyric": "[00:00.00]七里香歌词"}}),
+        "13": _json.dumps({"lrc": {"lyric": "[00:01.00]夜曲第一行\n[00:06.00]夜曲第二行\n"}}),
+    }
+    calls = []
+
+    def fake_get(url, params=None, headers=None, timeout=None, **kw):
+        calls.append(url)
+        if "search/get" in url:
+            return _Resp(search_body)
+        if "song/lyric" in url:
+            sid = url.split("id=")[1].split("&")[0]
+            return _Resp(lyric_bodies[sid])
+        return _Resp("{}", 404)
+
+    monkeypatch.setattr(_requests, "get", fake_get)
+    lyrics = blib.get_lyrics_from_netease("周杰伦", "【4K60帧】周杰伦 - 夜曲 (超清修复版)")
+    assert lyrics, "应取到第三首夜曲的歌词"
+    assert lyrics[0]["text"] == "夜曲第一行", lyrics
+    assert "id=13" in "".join(c for c in calls if "song/lyric" in c)
+
+
+def test_netease_none_match_returns_empty(monkeypatch):
+    """所有候选都不匹配 → 返回 []（绝不返回错歌）"""
+    import json as _json
+    import requests as _requests
+    import sources.bilibili as blib
+
+    search_body = _json.dumps({"code": 200, "result": {"songs": [
+        {"id": 21, "name": "晴天", "artist": [{"name": "周杰伦"}]},
+    ]}})
+    lyric_bodies = {"21": _json.dumps({"lrc": {"lyric": "[00:00.00]晴天歌词"}})}
+
+    def fake_get(url, params=None, headers=None, timeout=None, **kw):
+        if "search/get" in url:
+            return _Resp(search_body)
+        if "song/lyric" in url:
+            sid = url.split("id=")[1].split("&")[0]
+            return _Resp(lyric_bodies[sid])
+        return _Resp("{}", 404)
+
+    monkeypatch.setattr(_requests, "get", fake_get)
+    lyrics = blib.get_lyrics_from_netease("周杰伦", "周杰伦 - 夜曲")
+    assert lyrics == []
+
+
+# ===== 路由层 =====
+def test_lyrics_route_returns_matched_title(client, monkeypatch):
+    """/api/lyrics 响应携带 matched_title/matched_artist（UI 展示匹配到了哪首）"""
+    import sources.bilibili as blib
+
+    def fake_multi(artist, title):
+        # 模拟真实 get_lyrics_multi：命中时把所选候选记到 last_matched
+        fake_multi.last_matched = {"title": "夜曲", "artist": "周杰伦"}
+        return [{"time": 1.0, "text": "行"}]
+
+    fake_multi.last_matched = None
+    monkeypatch.setattr(blib, "get_lyrics_multi", fake_multi)
+    r = client.get("/api/lyrics?song_id=bilibili_BV1mt01&artist=周杰伦&title=夜曲")
+    assert r.status_code == 200
+    d = r.get_json()
+    assert d["success"] is True
+    assert d.get("matched_title") == "夜曲"
+    assert d.get("matched_artist") == "周杰伦"
+
+
+def test_lyrics_route_no_match_msg(client, monkeypatch):
+    import sources.bilibili as blib
+    monkeypatch.setattr(blib, "get_lyrics_multi", lambda a, t: [])
+    r = client.get("/api/lyrics?song_id=bilibili_BV1mt02&artist=乙&title=曲")
+    d = r.get_json()
+    assert d["success"] is False and d["lyrics"] == []
+    assert d["msg"] == "未找到匹配歌词"
+    assert d.get("matched_title") in (None, "")
+
+
+def test_lyrics_feedback_clears_cache(client, monkeypatch):
+    """/api/lyrics/feedback 删除该 bvid 的缓存，下次加载会重新搜索"""
+    import sources.bilibili as blib
+    from core.database import get_cached_lyrics, save_cached_lyrics
+
+    fixed = [{"time": 2.0, "text": "缓存行"}]
+    monkeypatch.setattr(blib, "get_lyrics_multi", lambda a, t: [])
+    save_cached_lyrics("BV1fb01", "", "曲", "乙", fixed)
+    assert get_cached_lyrics("BV1fb01") == fixed
+    r = client.post("/api/lyrics/feedback", json={"song_id": "bilibili_BV1fb01", "reason": "wrong song"})
+    assert r.status_code == 200
+    d = r.get_json()
+    assert d["success"] is True
+    assert get_cached_lyrics("BV1fb01") is None
+
+
+def test_lyrics_feedback_bad_request(client):
+    r = client.post("/api/lyrics/feedback", json={})
+    assert r.status_code == 400
+    r2 = client.post("/api/lyrics/feedback", json={"song_id": ""})
+    assert r2.status_code == 400

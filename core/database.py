@@ -317,6 +317,18 @@ def save_cached_lyrics(bvid, aid, title, artist, lyrics):
     finally:
         conn.close()
 
+def delete_cached_lyrics(bvid):
+    """删除指定 bvid 的歌词缓存（用户反馈错词后触发重搜）；返回是否删了行。"""
+    conn = get_db()
+    try:
+        cur = conn.execute("DELETE FROM lyrics_cache WHERE bvid=?", (bvid,))
+        conn.commit()
+        return cur.rowcount > 0
+    except:
+        return False
+    finally:
+        conn.close()
+
 def record_play(song_id, title="", artist="", cover_url="", duration=0.0, user_id=None):
     try:
         conn = get_db()
