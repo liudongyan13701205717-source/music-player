@@ -811,14 +811,20 @@ def get_bilibili_subtitle(bvid: str) -> list:
 
 
 def get_lyrics_multi(artist: str, title: str, duration=None) -> list:
-    """多源歌词：依次尝试QQ音乐、网易云。
-    命中时把所选候选记到 last_matched（title/artist），供路由层透出给 UI。"""
-    for func in [get_lyrics_from_qq, get_lyrics_from_netease]:
+    """多源歌词：依次尝试 QQ音乐 → 网易云 → LRCLIB → 酷狗（全部服务端调用）。
+    命中时把所选候选记到 last_matched（title/artist），供路由层透出给 UI。
+    每个源都先过 parse_video_title + pick_best_match 严格校验（宁缺勿错）。"""
+    from sources.lyrics_extra import get_lyrics_from_lrclib, get_lyrics_from_kugou
+    sources = [get_lyrics_from_qq, get_lyrics_from_netease, get_lyrics_from_lrclib, get_lyrics_from_kugou]
+    for func in sources:
         try:
             func.last_matched = None
         except AttributeError:
             pass
-        lyrics = func(artist, title, duration)
+        try:
+            lyrics = func(artist, title, duration)
+        except Exception:  # noqa: BLE001 — 单源异常不拖垮其它源
+            lyrics = []
         if lyrics:
             get_lyrics_multi.last_matched = getattr(func, "last_matched", None) or {"title": "", "artist": ""}
             return lyrics

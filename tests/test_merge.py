@@ -188,3 +188,43 @@ class TestUsesRegistry:
             monkeypatch.setattr(type(p), "search", lambda self, q, limit=10, page=1, _n=p.name: (seen.append(_n) or []))
         agg.search_all("q", 10)
         assert seen == [p.name for p in real]
+
+
+# ===========================================================================
+# 相关性重排序（B 站式：关键词命中 > 标题干净 > 噪声降权）
+# ===========================================================================
+class TestRelevance:
+    def _song(self, t, a, i="x"):
+        return {"id": i, "title": t, "artist": a, "platform": "bilibili"}
+
+    def test_score_orders_original_above_noise(self):
+        from core.aggregator import relevance_score, _tokens
+        qt = _tokens("夜曲 周杰伦"); qj = "夜曲周杰伦"
+        orig = relevance_score(self._song("夜曲", "周杰伦"), qt, qj)
+        cover = relevance_score(self._song("邓紫棋 cover 周杰伦夜曲", "AI实现明星翻唱"), qt, qj)
+        noise = relevance_score(self._song("【测评】200元的蓝牙耳机值不值得买？", "小胖"), qt, qj)
+        assert orig > cover > noise
+        assert noise == 0.0
+
+    def test_tokens_split_punct(self):
+        from core.aggregator import _tokens
+        assert _tokens("夜曲 周杰伦") == ["夜曲", "周杰伦"]
+        assert _tokens("Jay 周杰伦 - 夜曲 (MV)") == ["jay", "周杰伦", "夜曲", "mv"]
+
+    def test_search_all_reranks_by_relevance(self, monkeypatch):
+        import core.aggregator as agg
+        class Src:
+            name = "fake"; display_name = "fake"
+            def search(self, q, limit=10, page=1):
+                # 故意把噪声放前面
+                return [
+                    {"id": "n1", "title": "【测评】200元的蓝牙耳机值不值得买？", "artist": "小胖"},
+                    {"id": "c1", "title": "邓紫棋 cover 周杰伦夜曲", "artist": "AI实现明星翻唱"},
+                    {"id": "o1", "title": "夜曲", "artist": "周杰伦"},
+                    {"id": "o2", "title": "周杰伦 - 夜曲 MV 2160P修复版", "artist": "zyl"},
+                ]
+        monkeypatch.setattr(agg, "get_providers", lambda enabled_only=True: [Src()])
+        out = agg.search_all("夜曲 周杰伦", 10)["results"]
+        ids = [x["id"] for x in out]
+        assert ids.index("o1") < ids.index("c1") < ids.index("n1"), ids
+        assert ids[0] in ("o1", "o2")
