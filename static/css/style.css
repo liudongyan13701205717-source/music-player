@@ -413,6 +413,18 @@ img { display: block; }
   color: var(--accent);
   background: var(--input-bg);
 }
+.action-btn.icon-only {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.action-btn.icon-only .ic { width: 16px; height: 16px; }
+.action-btn.icon-only.fav-active { border-style: solid; }
 
 .recommend-badge {
   font-size: var(--fs-12);
@@ -1228,6 +1240,8 @@ img { display: block; }
 
   /* ---- 歌曲卡片：行内按钮触达 ≥44px ---- */
   .action-btn { height: 44px; }
+  .action-btn.icon-only { width: 44px; height: 44px; }
+  .action-btn.icon-only .ic { width: 20px; height: 20px; }
   .song-menu-btn { width: 44px; height: 44px; }
   .song-menu-btn .ic { width: 18px; height: 18px; }
   .menu-item { min-height: 44px; }

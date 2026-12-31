@@ -478,8 +478,10 @@ window.__APP_VERSION = "20260606-commercial-polish";
         const actions = document.createElement('div');
         actions.className = 'song-actions';
         const playBtn = document.createElement('button');
-        playBtn.className = 'action-btn';
-        playBtn.textContent = '▶播放';
+        playBtn.className = 'action-btn icon-only';
+        playBtn.setAttribute('aria-label', '播放');
+        playBtn.setAttribute('title', '播放');
+        playBtn.innerHTML = '<svg class="ic"><use href="#i-play"/></svg>';
         playBtn.onclick = (e) => {
           if (state.multiSelectMode) { toggleSongSelect(song); return; }
           // 确保state.queue包含当前歌曲列表（解决切歌不生效问题）
@@ -494,9 +496,11 @@ window.__APP_VERSION = "20260606-commercial-polish";
         // 下载支持 B 站源（MP3/MP4）与网易云（仅 MP3）；其他平台不显示按钮
         // F2: 下载入口移入行内 ⋯ 菜单（UIv2.openSongMenu）
         const favBtn = document.createElement('button');
-        favBtn.className = 'action-btn';
+        favBtn.className = 'action-btn icon-only';
         const isFav = song.favorited;
-        favBtn.textContent = isFav ? '⭐ 已收藏' : '☆ 收藏';
+        favBtn.setAttribute('aria-label', isFav ? '取消收藏' : '收藏');
+        favBtn.setAttribute('title', isFav ? '取消收藏' : '收藏');
+        favBtn.innerHTML = '<svg class="ic"><use href="' + (isFav ? '#i-heart-filled' : '#i-heart') + '"/></svg>';
         favBtn.classList.toggle('fav-active', isFav);
         favBtn.onclick = () => toggleFavorite(song, favBtn);
         actions.appendChild(favBtn);
@@ -1014,7 +1018,9 @@ window.__APP_VERSION = "20260606-commercial-polish";
       }).then(d => {
         if (d && d.success) {
           song.favorited = !isFav;
-          btn.textContent = song.favorited ? '⭐ 已收藏' : '☆ 收藏';
+          btn.innerHTML = '<svg class="ic"><use href="' + (song.favorited ? '#i-heart-filled' : '#i-heart') + '"/></svg>';
+          btn.setAttribute('aria-label', song.favorited ? '取消收藏' : '收藏');
+          btn.setAttribute('title', song.favorited ? '取消收藏' : '收藏');
           btn.classList.toggle('fav-active', song.favorited);
           showToast(song.favorited ? '已收藏' : '已取消收藏');
         }
