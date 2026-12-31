@@ -2386,6 +2386,52 @@ async function testAboutUpdate() {
 }
 
 // =====================================================================
+// 全屏歌词页：桌面「歌词」按钮 → #npSheet（含歌词行、两栏布局）；Shift+点击保留旧浮窗
+// =====================================================================
+async function testLyricsPage() {
+  group('lyricspage 全屏歌词页');
+  const initJs = `
+    (() => {
+      const orig = window.fetch;
+      window.fetch = function(u, o) {
+        const url = String(u);
+        if (url.indexOf('/api/lyrics') !== -1) {
+          const lines = [{time:1,text:'一群嗜血的蚂蚁'},{time:5,text:'被腐肉所吸引'},{time:9,text:'我面无表情'}].map(l => ({time:l.time,text:l.text}));
+          return Promise.resolve(new Response(JSON.stringify({ success: true, lyrics: lines, source: 'netease', matched_title: '夜曲', matched_artist: '周杰伦', confidence: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return orig.apply(this, arguments);
+      };
+    })();
+  `;
+  const r = await runAsync('lyricspage', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const out = {};
+    state.queue = [{ id: 'bilibili_BVlp1', _bvid: 'BVlp1', platform: 'bilibili', title: '夜曲', artist: '周杰伦', duration: 226, cover_url: '' }];
+    state.currentIndex = 0;
+    document.getElementById('nowTitle').textContent = '夜曲'; document.getElementById('nowArtist').textContent = '周杰伦';
+    document.getElementById('moreBtn').click(); await wait(200);
+    document.getElementById('btnLyrics').click(); await wait(1500);
+    const sh = document.getElementById('npSheet');
+    out.open = !sh.hasAttribute('hidden');
+    out.title = document.getElementById('npTitle').textContent;
+    out.lines = document.querySelectorAll('#npSheet #npLyrics .lyric-line').length;
+    out.placeholder = getComputedStyle(sh, '::before').content;
+    out.grid = getComputedStyle(sh).display;
+    out.closeBtn = !!sh.querySelector('[data-np-close]');
+    sh.querySelector('[data-np-close]').click(); await wait(300);
+    out.closed = sh.hasAttribute('hidden');
+    return out;
+  })()`, initJs + DEV_INIT);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(s.open === true && s.title === '夜曲', '桌面「歌词」按钮打开全屏歌词页并显示曲名', { open: s.open, title: s.title });
+  want(s.lines === 3, '全屏页渲染歌词行（3 行）', s.lines);
+  want(s.grid === 'grid', '桌面端为两栏网格布局（封面 | 标题+歌词）', s.grid);
+  want(/♪/.test(s.placeholder), '无封面时左侧显示 ♪ 占位', s.placeholder);
+  want(s.closeBtn === true && s.closed === true, '可关闭', { closeBtn: s.closeBtn, closed: s.closed });
+}
+
+// =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
@@ -2395,7 +2441,7 @@ const tests = { init: testInit, player: testPlayerControls, accent: testAccent, 
                 'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,
                 songmenu: testSongMenu, gridlist: testGridList, queue: testQueue, playlatch: testPlayLatch,
                 continue: testContinue, kbd: testKbd,
-                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons, share: testShare, viz3: testViz3, 'float-lyrics': testFloatLyrics, smart: testSmart, comments: testComments, 'sync-cache': testSyncCache, infinite: testInfiniteScroll, notiflrc: testNotifLyrics, about: testAboutUpdate };
+                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons, share: testShare, viz3: testViz3, 'float-lyrics': testFloatLyrics, smart: testSmart, comments: testComments, 'sync-cache': testSyncCache, infinite: testInfiniteScroll, notiflrc: testNotifLyrics, about: testAboutUpdate, lyricspage: testLyricsPage };
 const selected = Object.keys(tests).filter(k => !ONLYS.length || ONLYS.some(o => k.includes(o)));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLYS.join(' ')); process.exit(2); }
 

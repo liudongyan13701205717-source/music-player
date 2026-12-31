@@ -1555,3 +1555,41 @@ select::-ms-expand { display: none; }
 .about-row { align-items: center; }
 .about-version { flex: 1; font-size: var(--fs-13); color: var(--text-dim); white-space: nowrap; }
 #updateStatus a { color: var(--accent); text-decoration: underline; }
+
+/* ===== 全屏歌词页（桌面）：两栏网格 — 左封面（或 ♪ 占位）| 右列（标题 + 歌词），整体居中；手机保持纵向全屏 ===== */
+@media (min-width: 768px) {
+  #npSheet {
+    background: color-mix(in srgb, var(--bg) 80%, transparent);
+    backdrop-filter: blur(28px);
+    -webkit-backdrop-filter: blur(28px);
+    display: grid;
+    grid-template-columns: minmax(280px, 420px) minmax(360px, 560px);
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "cover title" "cover lyrics";
+    column-gap: clamp(32px, 5vw, 72px);
+    align-items: center;
+    align-content: center;
+    justify-content: center;
+    padding: 48px clamp(24px, 6vw, 96px);
+    overflow: hidden;
+  }
+  #npSheet::before {
+    content: '♪'; grid-area: cover;
+    display: flex; align-items: center; justify-content: center;
+    width: 100%; aspect-ratio: 1 / 1;
+    border-radius: var(--radius-card); background: var(--surface); color: var(--text-dim);
+    font-size: 96px; box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+  }
+  #npSheet.has-cover::before { display: none; }
+  #npSheet .np-cover { grid-area: cover; width: 100%; aspect-ratio: 1 / 1; box-shadow: 0 24px 60px rgba(0,0,0,0.45); }
+  #npSheet .np-meta { grid-area: title; align-self: end; text-align: left; width: 100%; margin-bottom: 14px; }
+  #npSheet .np-title { font-size: var(--fs-28); }
+  #npSheet .np-artist { font-size: var(--fs-16); }
+  #npSheet .np-lyrics {
+    grid-area: lyrics; align-self: start; width: 100%;
+    max-height: 56vh; overflow-y: auto; text-align: left;
+    font-size: 16px; line-height: 2.1;
+  }
+  #npSheet .np-lyrics .lyric-line.lyric-active { color: var(--text); transform: scale(1.04); }
+  #npSheet .np-sheet-close { position: absolute; top: 18px; right: 18px; }
+}

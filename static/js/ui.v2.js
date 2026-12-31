@@ -770,8 +770,9 @@
     if (fixed && typeof window.fixCoverUrl === 'function') {
       try { fixed = window.fixCoverUrl(fixed) || ''; } catch (e) { /* 保持原值 */ }
     }
-    if (fixed) { cover.src = fixed; cover.style.display = ''; }
-    else { cover.removeAttribute('src'); cover.style.display = 'none'; }
+    var sheetEl = document.getElementById('npSheet');
+    if (fixed) { cover.src = fixed; cover.style.display = ''; if (sheetEl) sheetEl.classList.add('has-cover'); }
+    else { cover.removeAttribute('src'); cover.style.display = 'none'; if (sheetEl) sheetEl.classList.remove('has-cover'); }
     title.textContent = song ? (song.title || '未知') : (document.getElementById('nowTitle') || { textContent: '未播放' }).textContent;
     artist.textContent = song ? (song.artist || '—') : (document.getElementById('nowArtist') || { textContent: '—' }).textContent;
   }
@@ -780,6 +781,22 @@
   // 内容异步到达后由轻量 interval 镜像进 #npLyrics（面板打开期间每 800ms 一次）
   var _npSyncTimer = null;
   var _npLyricsWasOpen = false;
+  // 歌词入口统一：桌面「歌词」按钮也打开全屏歌词页（#npSheet），点歌词页里的封面/标题区可切回
+  (function lyricsEntry() {
+    var btn = document.getElementById('btnLyrics');
+    if (btn && !btn.__npBound) {
+      btn.__npBound = true;
+      btn.addEventListener('click', function (e) {
+        // Shift+点击 → 旧的右下角小浮窗（给想要边看列表边看歌词的人）
+        if (e.shiftKey) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        // 旧的小浮窗若被 app.v8.js 的处理器打开，立即收起（歌词只留全屏页 + 悬浮窗）
+        setTimeout(function () { var lp = document.getElementById('lyricsPanel'); if (lp && lp.style.display === 'block') lp.style.display = 'none'; }, 0);
+        openNpSheet();
+      }, true);   // capture：抢在 app.v8.js 的 toggleLyricsPanel 之前
+    }
+  })();
+
   function openNpSheet() {
     var sheet = document.getElementById('npSheet');
     if (!sheet) return;
