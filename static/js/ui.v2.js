@@ -501,6 +501,99 @@
     }
   });
 
+  // ===== F3 键盘快捷键 =====
+  // space 播放/暂停；←/→ 快退/快进 10s；↑/↓ 音量 ±5%；N 下一首；P 上一首；L 歌词面板；F 收藏当前曲。
+  // 焦点在 input/textarea/select 或可编辑元素时整体跳过（打字不误触）。
+  // space 忽略自动重复（e.repeat，按住不连发）但始终阻止页面滚动；带 Ctrl/Alt/Meta 的组合键不接管（留给浏览器）。
+  // 音量与 seek 走 app.v8.js 的既有权威链路：#volumeSlider 的 input 事件（淡入淡出系统的 _userVol 同步、
+  // 进行中淡变作废），不在本文件直写 audio.volume。
+  function _isEditable(t) {
+    if (!t) return false;
+    var tag = (t.tagName || '').toUpperCase();
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!t.isContentEditable;
+  }
+
+  // 当前播放中的歌曲（无则 null）
+  function _currentSong() {
+    var st = window.state;
+    if (!st || !Array.isArray(st.queue)) return null;
+    if (typeof st.currentIndex !== 'number' || st.currentIndex < 0) return null;
+    return st.queue[st.currentIndex] || null;
+  }
+
+  // 找当前曲在已渲染列表里的收藏按钮（按 'f' 后按钮文案同步刷新）；列表未渲染时返回 null
+  function _findFavBtnFor(song) {
+    var st = window.state;
+    var songs = (st && st._currentRenderSongs) || null;
+    if (!songs || !Array.isArray(songs) || !song) return null;
+    var sid = song._bvid || song.id || '';
+    var idx = -1;
+    for (var i = 0; i < songs.length; i++) {
+      var s = songs[i] || {};
+      if ((s._bvid || s.id || '') === sid) { idx = i; break; }
+    }
+    if (idx < 0) return null;
+    var card = document.querySelector('#songList .song-card[data-song-idx="' + idx + '"]');
+    if (!card) return null;
+    var btns = card.querySelectorAll('.action-btn');
+    for (var j = 0; j < btns.length; j++) {
+      if ((btns[j].textContent || '').indexOf('收藏') !== -1) return btns[j];
+    }
+    return null;
+  }
+
+  function initShortcuts() {
+    document.addEventListener('keydown', function (e) {
+      if (!e || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (_isEditable(e.target)) return;
+      var key = e.key;
+      var a = document.getElementById('audio');
+      if (key === ' ') {
+        e.preventDefault();                       // 阻止页面滚动（按住空格的自动重复同样不滚）
+        if (e.repeat) return;                     // 自动重复不连发暂停/播放
+        if (typeof window.togglePlay === 'function') window.togglePlay();
+        return;
+      }
+      if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        if (!a) return;
+        e.preventDefault();                       // 阻止页面横向滚动/滑块改动
+        var dur = a.duration;
+        var to = (a.currentTime || 0) + (key === 'ArrowRight' ? 10 : -10);
+        if (isFinite(dur) && dur > 0) to = Math.min(dur, Math.max(0, to));
+        else to = Math.max(0, to);
+        a.currentTime = to;
+        return;
+      }
+      if (key === 'ArrowUp' || key === 'ArrowDown') {
+        var vs = document.getElementById('volumeSlider');
+        if (!vs) return;
+        e.preventDefault();
+        var v = Math.min(100, Math.max(0, (parseFloat(vs.value) || 0) + (key === 'ArrowUp' ? 5 : -5)));
+        vs.value = String(v);
+        vs.dispatchEvent(new Event('input', { bubbles: true }));   // 淡入淡出系统保持权威
+        return;
+      }
+      if (key === 'n' || key === 'N') {
+        if (typeof window.playNext === 'function') window.playNext();
+        return;
+      }
+      if (key === 'p' || key === 'P') {
+        if (typeof window.playPrev === 'function') window.playPrev();
+        return;
+      }
+      if (key === 'l' || key === 'L') {
+        if (typeof window.toggleLyricsPanel === 'function') window.toggleLyricsPanel();
+        return;
+      }
+      if (key === 'f' || key === 'F') {
+        var song = _currentSong();
+        if (!song || typeof window.toggleFavorite !== 'function') return;
+        window.toggleFavorite(song, _findFavBtnFor(song) || document.createElement('button'));
+      }
+    });
+  }
+  initShortcuts();
+
   // 落地视图即搜索视图：加载后拉一次（后续 switchView('search') 复用缓存）
   initContinue();
 
@@ -519,6 +612,7 @@
     removeQueued: removeQueued,
     moveQueued: moveQueued,
     initContinue: initContinue,
-    applyBgBlur: applyBgBlur
+    applyBgBlur: applyBgBlur,
+    initShortcuts: initShortcuts
   };
 })();

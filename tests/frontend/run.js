@@ -1138,6 +1138,147 @@ c.commit(); c.close()
 }
 
 // =====================================================================
+// kbd: F3 键盘快捷键（space/←→/↑↓/N/P/L/F）
+// 复用 AUDIO_STUB 的播放态桩 + 拦截 /api/player/url、/api/stream、/api/lyrics、/api/favorites，
+// 断言 document 级 keydown 委托对各键的真实响应，以及焦点在输入框时整体跳过。
+// =====================================================================
+const KBD_FETCH_STUB = `
+  (() => {
+    const origFetch = window.fetch;
+    window.fetch = function(u, o) {
+      const url = String(u);
+      if (url.indexOf('/api/player/url') !== -1) {
+        return Promise.resolve(new Response(JSON.stringify({ url: '/api/stream/kbd?id=stub' }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      }
+      if (url.indexOf('/api/stream/') !== -1) {
+        // 最小合法 WAV：44 字节头 + 8000 样本静音
+        const buf = new Uint8Array(44 + 8000);const dv = new DataView(buf.buffer);
+        const w = (o, v) => dv.setUint16(o, v, true), dw = (o, v) => dv.setUint32(o, v, true);
+        buf.set([0x52,0x49,0x46,0x46], 0); dw(4, 36 + 8000); buf.set([0x57,0x41,0x56,0x45], 8);
+        buf.set([0x66,0x6d,0x74,0x20], 12); dw(16, 16); w(20, 1); w(22, 1); dw(24, 8000); dw(28, 8000); w(32, 1); w(34, 8);
+        buf.set([0x64,0x61,0x74,0x61], 36); dw(40, 8000);
+        return Promise.resolve(new Response(buf, { status: 200, headers: { 'Content-Type': 'audio/wav' } }));
+      }
+      if (url.indexOf('/api/lyrics') !== -1) {
+        return Promise.resolve(new Response(JSON.stringify({ success: true, lyrics: [{ time: 0, text: 'kbd-stub-line' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      }
+      if (url.indexOf('/api/favorites/') !== -1) {
+        return Promise.resolve(new Response(JSON.stringify({ success: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      }
+      return origFetch.apply(this, arguments);
+    };
+    // 媒体元素的资源加载不走 window.fetch；拦截 src setter，避免它真的去请求流
+    (() => {
+      const proto = HTMLMediaElement.prototype;
+      const store = new WeakMap();
+      Object.defineProperty(proto, 'src', {
+        configurable: true,
+        get() { return store.has(this) ? store.get(this) : ''; },
+        set(v) { store.set(this, String(v)); },
+      });
+    })();
+    window.__fireCanplay = function() { document.getElementById('audio').dispatchEvent(new Event('canplay')); };
+  })();
+`;
+
+async function testKbd() {
+  group('kbd 键盘快捷键');
+  const r = await runAsync('kbd', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const a = document.getElementById('audio');
+    const vs = document.getElementById('volumeSlider');
+    const body = document.body;
+    const kd = (el, key, extra) => {
+      const ev = new KeyboardEvent('keydown', Object.assign({ key: key, bubbles: true, cancelable: true }, extra || {}));
+      el.dispatchEvent(ev);
+      return ev;
+    };
+    const setV = (el, v) => { el.value = String(v); el.dispatchEvent(new Event('input', { bubbles: true })); };
+    const out = {};
+    // 1) space：播放/暂停翻转，且 preventDefault（阻止页面滚动）
+    a.src = 'blob:test'; window.__stub.paused = true;
+    const evSpace = kd(body, ' ');
+    out.pausedAfterSpace = window.__stub.paused;                 // 期望 false（开始播放）
+    out.spaceDefaultPrevented = evSpace.defaultPrevented;        // 期望 true
+    kd(body, ' ');
+    out.pausedAfterSpace2 = window.__stub.paused;                // 期望 true（暂停）
+    // 2) space 自动重复（按住不放）：忽略，不连发
+    const evRep = kd(body, ' ', { repeat: true });
+    out.pausedAfterRepeat = window.__stub.paused;                // 期望 true（未翻转）
+    out.repeatDefaultPrevented = evRep.defaultPrevented;         // 期望 true（滚动仍被拦）
+    // 3) 焦点在输入框：space 不触发播放
+    const box = document.getElementById('searchBox');
+    box.focus();
+    const evInput = kd(box, ' ');
+    out.pausedWithFocusInput = window.__stub.paused;             // 期望 true（未翻转）
+    out.inputDefaultPrevented = evInput.defaultPrevented;        // 期望 false
+    box.blur();
+    // 4) ←→：快退/快进 10 秒（各自从 60 起探针）
+    window.__stub.time = 60;
+    kd(body, 'ArrowRight'); out.tAfterRight = window.__stub.time;   // 期望 70
+    window.__stub.time = 60;
+    kd(body, 'ArrowLeft');  out.tAfterLeft = window.__stub.time;    // 期望 50
+    // 5) ↑↓：音量 ±5%，边界钳制在 [0,1]（走 #volumeSlider 的 input 事件）
+    setV(vs, 40); out.volBase = a.volume;                            // 0.4
+    kd(body, 'ArrowUp');   out.volAfterUp = a.volume;                // 0.45
+    kd(body, 'ArrowDown'); out.volAfterDown = a.volume;              // 0.4
+    setV(vs, 98); kd(body, 'ArrowUp');   out.volClampHigh = a.volume;   // 1.0（不越界）
+    setV(vs, 2);  kd(body, 'ArrowDown'); out.volClampLow = a.volume;    // 0.0（不越界）
+    // 6) n/p：队列下一首/上一首（playAtIndex → 真实切歌）
+    const songA = { id: 'bilibili_BVk1', _bvid: 'BVk1', platform: 'bilibili', title: '快捷歌一', artist: '歌手甲', duration: 100, cover_url: '' };
+    const songB = { id: 'bilibili_BVk2', _bvid: 'BVk2', platform: 'bilibili', title: '快捷歌二', artist: '歌手乙', duration: 100, cover_url: '' };
+    const songC = { id: 'bilibili_BVk3', _bvid: 'BVk3', platform: 'bilibili', title: '快捷歌三', artist: '歌手丙', duration: 100, cover_url: '' };
+    window.state.queue = [songA, songB, songC];
+    window.state.currentIndex = 0;
+    kd(body, 'n'); await wait(350); window.__fireCanplay(); await wait(120);
+    out.idxAfterN = window.state.currentIndex;                              // 期望 1
+    out.titleAfterN = document.getElementById('nowTitle').textContent;      // 期望 快捷歌二
+    kd(body, 'p'); await wait(350); window.__fireCanplay(); await wait(120);
+    out.idxAfterP = window.state.currentIndex;                              // 期望 0
+    out.titleAfterP = document.getElementById('nowTitle').textContent;      // 期望 快捷歌一
+    // 7) l：歌词面板开关
+    kd(body, 'l'); await wait(450);
+    out.lyricsShown = document.getElementById('lyricsPanel').style.display; // 期望 block
+    kd(body, 'l');
+    out.lyricsHidden = document.getElementById('lyricsPanel').style.display; // 期望 none
+    // 8) f：收藏当前曲（state.queue[currentIndex] → toggleFavorite）
+    out.favBefore = songA.favorited;                       // undefined
+    kd(body, 'f'); await wait(350);
+    out.favAfter = songA.favorited;                        // true
+    out.favToast = document.getElementById('toast').textContent;   // 已收藏
+    kd(body, 'f'); await wait(350);
+    out.favAfter2 = songA.favorited;                       // false
+    out.favToast2 = document.getElementById('toast').textContent;  // 已取消收藏
+    // 清理：别污染后续用例
+    window.state.queue = []; window.state.currentIndex = -1;
+    return out;
+  })()`, AUDIO_STUB + KBD_FETCH_STUB);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(s.pausedAfterSpace === false && s.pausedAfterSpace2 === true,
+       'space：播放/暂停状态翻转', { after1: s.pausedAfterSpace, after2: s.pausedAfterSpace2 });
+  want(s.spaceDefaultPrevented === true, 'space：preventDefault 阻止页面滚动', s.spaceDefaultPrevented);
+  want(s.pausedAfterRepeat === true && s.repeatDefaultPrevented === true,
+       'space 自动重复（e.repeat）：不翻转播放态，但滚动仍被拦', { paused: s.pausedAfterRepeat, prevented: s.repeatDefaultPrevented });
+  want(s.pausedWithFocusInput === true && s.inputDefaultPrevented === false,
+       '焦点在 #searchBox 时 space 不触发播放', { paused: s.pausedWithFocusInput, prevented: s.inputDefaultPrevented });
+  want(s.tAfterRight === 70 && s.tAfterLeft === 50, '←→：快退/快进 10 秒（60 → 70 → 50）', { right: s.tAfterRight, left: s.tAfterLeft });
+  want(Math.abs(s.volBase - 0.4) < 1e-6, '前置：音量滑杆设到 40% 生效', s.volBase);
+  want(Math.abs(s.volAfterUp - 0.45) < 1e-6 && Math.abs(s.volAfterDown - 0.4) < 1e-6,
+       '↑↓：音量 ±5%', { up: s.volAfterUp, down: s.volAfterDown });
+  want(s.volClampHigh === 1 && s.volClampLow === 0, '↑↓：边界钳制在 [0,1]（98→100%，2→0%）', { high: s.volClampHigh, low: s.volClampLow });
+  want(s.idxAfterN === 1 && /快捷歌二/.test(s.titleAfterN || ''),
+       'n：切到队列下一首（currentIndex=1，nowTitle=快捷歌二）', { idx: s.idxAfterN, title: s.titleAfterN });
+  want(s.idxAfterP === 0 && /快捷歌一/.test(s.titleAfterP || ''),
+       'p：切回队列上一首（currentIndex=0，nowTitle=快捷歌一）', { idx: s.idxAfterP, title: s.titleAfterP });
+  want(s.lyricsShown === 'block' && s.lyricsHidden === 'none', 'l：歌词面板开/关切换', { shown: s.lyricsShown, hidden: s.lyricsHidden });
+  want(s.favBefore === undefined && s.favAfter === true && /已收藏/.test(s.favToast || ''),
+       'f：收藏当前曲（favorited 翻转 + toast）', { before: s.favBefore, after: s.favAfter, toast: s.favToast });
+  want(s.favAfter2 === false && /已取消收藏/.test(s.favToast2 || ''),
+       'f：再按取消收藏', { after: s.favAfter2, toast: s.favToast2 });
+}
+
+// =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
@@ -1146,7 +1287,7 @@ const tests = { init: testInit, player: testPlayerControls, accent: testAccent, 
                 'src-badge': testSourceBadge, 'src-fallback': testFallbackNotice, 'src-toggle': testSourceToggles,
                 'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,
                 songmenu: testSongMenu, gridlist: testGridList, queue: testQueue, playlatch: testPlayLatch,
-                continue: testContinue };
+                continue: testContinue, kbd: testKbd };
 const selected = Object.keys(tests).filter(k => !ONLYS.length || ONLYS.some(o => k.includes(o)));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLYS.join(' ')); process.exit(2); }
 
