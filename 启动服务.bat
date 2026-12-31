@@ -3,7 +3,7 @@ chcp 936 >nul
 title 音乐聚合播放器服务
 set "SYS32=%SystemRoot%\System32"
 
-echo [1/4] 正在检查更新(最多约10秒,网络不通自动跳过)...
+echo [1/4] 正在检查更新(网络不通会自动跳过,最多约5秒)...
 cd /d "%~dp0"
 python scripts\self_update.py
 
