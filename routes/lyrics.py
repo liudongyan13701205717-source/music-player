@@ -60,6 +60,11 @@ def api_lyrics():
 @bp.route("/api/lyrics/feedback", methods=["POST"])
 def api_lyrics_feedback():
     """用户反馈歌词错了：清掉该 bvid 的缓存，下次加载会重新搜索。"""
+    from routes.common import _check_rate_limit
+
+    rate_err = _check_rate_limit()
+    if rate_err:
+        return rate_err
     data = request.get_json(silent=True) or {}
     song_id = str(data.get("song_id") or "")
     if not song_id:

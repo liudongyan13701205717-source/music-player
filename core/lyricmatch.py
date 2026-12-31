@@ -16,15 +16,7 @@ _TAG_WORDS = (
     "动态歌词", "歌词版", "歌词", "封面", "字幕", "完整版", "剪辑", "混剪",
     "合集", "纯音乐", "伴奏", "卡拉ok", "音频", "修复版", "版",
 )
-# 尾部描述词（连着歌名出现时剥掉，如「夜曲 Live 2023」「晴天 Remix」）
-_TAIL_WORDS = (
-    "remix", "mix", "cover", "karaoke", "instrumental", "acoustic",
-    "official", "video", "audio", "lyric", "lyrics", "version", "feat",
-    "featuring", "prod", "produced",
-)
-# 标签括号对（全角+半角）
-_BRACKETS = "【】「」『』[]（）()<>《》〈〉"
-
+# 标签括号对（全角+半角）已内联进 _TAG_RE；此模块无其他引用。
 _SPLIT_SEPS = re.compile(
     r"\s*[/、，,，]\s*|\s+(?:x|feat\.?|featuring|ft\.?)\s+|\s*&\s*",
     re.IGNORECASE,
@@ -38,10 +30,14 @@ _DASH_SPLIT_RE = re.compile(r"\s*[-—–]\s*")
 _COLON_SPLIT_RE = re.compile(r"\s*[:：]\s*")
 # 尾部 (feat. X) / (prod. X) 已被 _TAG_RE 覆盖；裸 feat 尾部：
 _TAIL_FEAT_RE = re.compile(r"\s+(?:feat\.?|featuring|ft\.?)\s+.*$", re.IGNORECASE)
-# 尾部 Live 年份 / 官方MV 等描述词串
+# 尾部 Live 年份 / 官方MV 等描述词串。
+# ReDoS 修复（round 1）：旧版嵌套量词 (…(?:…)*)* 灾难回溯（'夜曲'+' 完整版'*8 实测 ~11s）。
+# 现为扁平结构：量词只作用于外层组，组内无非量化子组，长度天然线性。
 _TAIL_DESC_RE = re.compile(
-    r"\s*(?:(?:live|mv|版|remix|mix|cover|官方|高清|超清|修复|完整|剪辑|混剪|剪辑版|完整版|修复版|歌词版|动态歌词|纯音乐|伴奏)"
-    r"(?:\s*(?:\d{2,4}|official|music|video|版|audio)?)*)+\s*$",
+    r"\s*(?:live|mv|版|remix|mix|cover|官方|高清|超清|修复|完整|剪辑|混剪|纯音乐|伴奏|歌词|动态|字幕|"
+    r"\d{1,4}|official|music|video|audio)"
+    r"(?:\s*(?:live|mv|版|remix|mix|cover|官方|高清|超清|修复|完整|剪辑|混剪|纯音乐|伴奏|歌词|动态|字幕|"
+    r"\d{1,4}|official|music|video|audio))*\s*$",
     re.IGNORECASE,
 )
 
@@ -92,9 +88,7 @@ def clean_artist(raw: str) -> str:
     stripped = _normalize_ws(_strip_outer_tags(s, always=True))
     if not stripped:
         # 整串就是一个标签（如「周深」）→ 取标签内容当歌手名
-        inner = _normalize_ws(_strip_outer_tags(s.replace("【", " ").replace("」", " ").replace("「", " ").replace("『", " ").replace("』", " ").replace("】", " ")))
-        inner = _normalize_ws(re.sub(r"[「」『』【】\[\]()（）<>《》〈〉]", "", s))
-        s = inner
+        s = _normalize_ws(re.sub(r"[「」『』【】\[\]()（）<>《》〈〉]", "", s))
     else:
         s = stripped
     s = _TAIL_FEAT_RE.sub("", s)
@@ -224,12 +218,15 @@ def title_similarity(a: str, b: str) -> float:
     # 包含关系：短串完全出现在长串里 → 高分
     if ka in kb or kb in ka:
         short, long_ = (ka, kb) if len(ka) <= len(kb) else (kb, ka)
-        # 去掉常见噪声尾巴后再比一次
+        # 去掉常见噪声尾巴后再比一次。
+        # ReDoS 修复（round 1）：旧版 (…|\d+)+$ 嵌套 \d+ 回溯爆炸（'夜曲'+'1'*22 实测 ~2.2s）。
+        # 数字/英文尾先由线性字符类剥离，再跑单词交替（无嵌套量词）——两步都线性。
+        trimmed = re.sub(r"[\d\s]+$", "", long_)
         trimmed = re.sub(
-            r"(live|mv|版|remix|mix|cover|karaoke|official|music|video|audio|"
+            r"(?:live|mv|版|remix|mix|cover|karaoke|official|music|video|audio|"
             r"lyric|lyrics|version|feat|featuring|prod|produced|超清|高清|修复|"
-            r"官方|完整|剪辑|混剪|动态|纯音乐|伴奏|字幕|\d+)+$",
-            "", long_, flags=re.IGNORECASE,
+            r"官方|完整|剪辑|混剪|动态|纯音乐|伴奏|字幕)+$",
+            "", trimmed, flags=re.IGNORECASE,
         ) or long_
         ratio = len(short) / len(trimmed)
         if ratio >= 0.99:

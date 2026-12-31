@@ -582,9 +582,10 @@ def get_lyrics_from_netease(artist: str, title: str) -> list:
             return []
 
         # 候选验证：清洗后的歌名/歌手与搜索结果比对，不匹配则宁可无词也不错词
+        # netease 现行字段是 artists，旧版/部分镜像用 ar；qq 用 singer
         candidates = []
         for s in songs[:5]:
-            cand_artist = "/".join(a.get("name", "") for a in (s.get("artists") or s.get("artists") or []) if a.get("name")) or (s.get("artist") or "")
+            cand_artist = "/".join(a.get("name", "") for a in (s.get("artists") or s.get("ar") or []) if a.get("name")) or (s.get("artist") or "")
             candidates.append({"title": s.get("name", ""), "artist": cand_artist, "_song": s})
         best = pick_best_match(candidates, want_title, want_artist)
         if not best:

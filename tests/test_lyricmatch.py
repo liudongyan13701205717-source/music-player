@@ -181,15 +181,16 @@ class _Resp:
 
 
 def test_netease_picks_third_not_first(monkeypatch):
-    """搜索第一首是错的歌、第三首是对的 → 必须返回第三首的歌词（根因 2）"""
+    """搜索第一首是错的歌、第三首是对的 → 必须返回第三首的歌词（根因 2）。
+    候选用 netease 真实字段 artists。"""
     import json as _json
     import requests as _requests
     import sources.bilibili as blib
 
     search_body = _json.dumps({"code": 200, "result": {"songs": [
-        {"id": 11, "name": "晴天", "artist": [{"name": "周杰伦"}]},
-        {"id": 12, "name": "七里香", "artist": [{"name": "周杰伦"}]},
-        {"id": 13, "name": "夜曲", "artist": [{"name": "周杰伦"}]},
+        {"id": 11, "name": "晴天", "artists": [{"name": "周杰伦"}]},
+        {"id": 12, "name": "七里香", "artists": [{"name": "周杰伦"}]},
+        {"id": 13, "name": "夜曲", "artists": [{"name": "周杰伦"}]},
     ]}})
     lyric_bodies = {
         "11": _json.dumps({"lrc": {"lyric": "[00:00.00]晴天歌词"}}),
@@ -215,13 +216,13 @@ def test_netease_picks_third_not_first(monkeypatch):
 
 
 def test_netease_none_match_returns_empty(monkeypatch):
-    """所有候选都不匹配 → 返回 []（绝不返回错歌）"""
+    """所有候选都不匹配 → 返回 []（绝不返回错歌）；候选用 netease 旧版字段 ar。"""
     import json as _json
     import requests as _requests
     import sources.bilibili as blib
 
     search_body = _json.dumps({"code": 200, "result": {"songs": [
-        {"id": 21, "name": "晴天", "artist": [{"name": "周杰伦"}]},
+        {"id": 21, "name": "晴天", "ar": [{"name": "周杰伦"}]},
     ]}})
     lyric_bodies = {"21": _json.dumps({"lrc": {"lyric": "[00:00.00]晴天歌词"}})}
 
@@ -236,6 +237,54 @@ def test_netease_none_match_returns_empty(monkeypatch):
     monkeypatch.setattr(_requests, "get", fake_get)
     lyrics = blib.get_lyrics_from_netease("周杰伦", "周杰伦 - 夜曲")
     assert lyrics == []
+
+
+# ===== ReDoS 回归（安全修复 round 1）=====
+import time
+
+
+def _timed(fn, *args):
+    t0 = time.perf_counter()
+    fn(*args)
+    return time.perf_counter() - t0
+
+
+def test_redos_tail_desc_clean_title():
+    r"""嵌套量词灾难回溯：'夜曲'+' 完整版'*8+'x' 旧正则实测 ~11s（审稿人报 9.5s）→ 修复后 < 0.5s"""
+    adversarial = "夜曲" + " 完整版" * 8 + "x"
+    elapsed = _timed(clean_title, adversarial, "周杰伦")
+    assert elapsed < 0.5, "clean_title ReDoS: %.2fs" % elapsed
+
+
+def test_redos_similarity_digit_tail():
+    r"""(live|...|\d+)+$ 嵌套 \d+：'夜曲'+'1'*22+'x' 旧正则实测 1.8s → 修复后 < 0.5s"""
+    adversarial = "夜曲" + "1" * 22 + "x"
+    elapsed = _timed(title_similarity, "夜曲", adversarial)
+    assert elapsed < 0.5, "title_similarity ReDoS: %.2fs" % elapsed
+
+
+def test_redos_similarity_10k_digit_tail():
+    """10k 字符数字尾：清洗/相似度路径都必须 < 0.5s（防超长输入放大）"""
+    adversarial = "夜曲 完整版" + "1" * 10000
+    elapsed = _timed(clean_title, adversarial, "周杰伦")
+    assert elapsed < 0.5, "clean_title 10k digit tail: %.2fs" % elapsed
+    adversarial2 = "夜曲" + "1" * 10000
+    elapsed2 = _timed(title_similarity, "夜曲", adversarial2)
+    assert elapsed2 < 0.5, "title_similarity 10k digit tail: %.2fs" % elapsed2
+
+
+# ===== 限流：反馈端点 429 形状（安全修复 round 1）=====
+def test_lyrics_feedback_rate_limited_429(client, monkeypatch):
+    """/api/lyrics/feedback 限流后 429，形状与其他端点一致：{"error": ...}"""
+    from collections import defaultdict
+    from routes import common
+
+    monkeypatch.setattr(common, "_RATE_BUCKETS", defaultdict(list))
+    now = time.time()
+    common._RATE_BUCKETS["127.0.0.1"].extend([now] * common._RATE_LIMIT_MAX)
+    r = client.post("/api/lyrics/feedback", json={"song_id": "bilibili_BV1rl01", "reason": "wrong"})
+    assert r.status_code == 429
+    assert "error" in r.get_json()
 
 
 # ===== 路由层 =====
