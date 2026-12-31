@@ -1942,6 +1942,16 @@ window.__APP_VERSION = "20260606-commercial-polish";
         // 歌词来源提示：展示实际匹配到的歌（错词时用户可反馈清缓存）
         var src = document.getElementById('lyricsMatched');
         if (src) src.remove();
+        if (!(d.success && d.lyrics && d.lyrics.length) && window.UIv2 && UIv2.transcribeCurrent) {
+          // 歌词库都没有 → 本地转写兜底（需用户在设置里开启，且后端装了 faster-whisper）
+          try { UIv2.transcribeCurrent().then(function (r) { if (r && r.lyrics && r.lyrics.length) {
+            var panel2 = document.getElementById('lyricsPanel'); var c2 = document.getElementById('lyricsContent');
+            if (c2) { c2.innerHTML = ''; r.lyrics.forEach(function (l) { var dv = document.createElement('div'); dv.className = 'lyric-line'; dv.dataset.time = l.time; dv.textContent = l.text; c2.appendChild(dv); }); }
+            if (panel2) panel2.style.display = 'block'; startLyricHighlight();
+            showToast('歌词来自本地转写（准确率有限）');
+            if (window.UIv2 && UIv2.openNpSheet) { try { UIv2.closeNpSheet(); } catch (e) {} }
+          } }); } catch (e) {}
+        }
         if (d.success && d.lyrics && d.lyrics.length > 0) {
           if (d.matched_title) {
             src = document.createElement('div');
