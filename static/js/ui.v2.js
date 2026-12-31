@@ -863,91 +863,6 @@
     return _copyText(text).then(function (ok) { _toast(ok === false ? '已导出文本（剪贴板不可用）' : '已导出并复制到剪贴板'); return ok; });
   }
 
-  function _loadImage(src) {
-    return new Promise(function (resolve) {
-      if (!src) return resolve(null);
-      var img = new Image();
-      img.crossOrigin = 'anonymous';
-      var done = false;
-      var timer = setTimeout(function () { if (!done) { done = true; resolve(null); } }, 2500);
-      img.onload = function () { if (!done) { done = true; clearTimeout(timer); resolve(img); } };
-      img.onerror = function () { if (!done) { done = true; clearTimeout(timer); resolve(null); } };
-      img.src = src;
-    });
-  }
-
-  function renderShareCanvas(songs, name) {
-    songs = songs || [];
-    var W = 1080, pad = 60, header = 190, footer = 90;
-    var canvas = document.createElement('canvas'); canvas.width = W; canvas.height = W;
-    var ctx = canvas.getContext('2d');
-    var cs = getComputedStyle(document.documentElement);
-    var bg = (cs.getPropertyValue('--surface') || '#141416').trim() || '#141416';
-    var fg = (cs.getPropertyValue('--text') || '#f4f4f5').trim() || '#f4f4f5';
-    var dim = (cs.getPropertyValue('--text-dim') || '#a1a1aa').trim() || '#a1a1aa';
-    var acc = (cs.getPropertyValue('--accent') || '#22c55e').trim() || '#22c55e';
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, W);
-    // 头部
-    ctx.fillStyle = acc; ctx.font = 'bold 34px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText('音乐聚合', pad, pad + 20);
-    ctx.fillStyle = fg; ctx.font = 'bold 52px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText(name || '我的歌单', pad, pad + 92);
-    ctx.fillStyle = dim; ctx.font = '30px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText(songs.length + ' 首', pad, pad + 142);
-    // 3×3 网格
-    var gridTop = header + 30, gridSize = W - pad * 2, cell = gridSize / 3, gap = 14;
-    var picks = songs.slice(0, 9);
-    var fix = (typeof window.fixCoverUrl === 'function') ? window.fixCoverUrl : function (u) { return u; };
-    var jobs = picks.map(function (s, i) {
-      var col = i % 3, row = Math.floor(i / 3);
-      var x = pad + col * (cell + gap), y = gridTop + row * (cell + gap);
-      return _loadImage(s.cover_url ? fix(s.cover_url) : '').then(function (img) {
-        if (img) {
-          var side = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height) || 1;
-          var sx = ((img.naturalWidth || img.width) - side) / 2, sy = ((img.naturalHeight || img.height) - side) / 2;
-          try { ctx.drawImage(img, sx, sy, side, side, x, y, cell, cell); } catch (e) { img = null; }
-        }
-        if (!img) {  // 占位块（封面缺失 / 跨域 / 超时）
-          ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(x, y, cell, cell);
-          ctx.fillStyle = dim; ctx.font = 'bold ' + Math.round(cell * 0.3) + 'px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
-          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.fillText('♪', x + cell / 2, y + cell / 2); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
-        }
-        // 标题条
-        ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(x, y + cell - 44, cell, 44);
-        ctx.fillStyle = '#fff'; ctx.font = '22px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
-        var t = (s.title || '') + ' · ' + (s.artist || ''); if (t.length > 18) t = t.slice(0, 17) + '…';
-        ctx.fillText(t, x + 12, y + cell - 14, cell - 24);
-      });
-    });
-    return Promise.all(jobs).then(function () {
-      // 底部
-      ctx.fillStyle = dim; ctx.font = '26px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText('来自 音乐聚合播放器', pad, W - footer + 40);
-      return canvas;
-    });
-  }
-
-  function shareImage(canvas, name) {
-    return new Promise(function (resolve) {
-      try {
-        canvas.toBlob(function (blob) {
-          if (!blob) { _toast('生成分享图失败'); return resolve(false); }
-          var safe = (name || '歌单').replace(/[\\/:*?"<>|]/g, '_');
-          var file = new File([blob], safe + '.png', { type: 'image/png' });
-          var canShare = navigator.share && navigator.canShare && navigator.canShare({ files: [file] });
-          if (canShare) { navigator.share({ files: [file], title: name || '我的歌单' }).catch(function () {}).then(function () { resolve(true); }); }
-          else { _downloadBlob(blob, safe + '.png'); _toast('已生成分享图'); resolve(true); }
-        }, 'image/png');
-      } catch (e) { _toast('生成分享图失败'); resolve(false); }
-    });
-  }
-
-  function shareNative(text) {
-    if (navigator.share) return navigator.share({ title: '音乐聚合', text: text }).catch(function () {}).then(function () { return true; });
-    return _copyText(text).then(function (ok) { _toast(ok ? '已复制到剪贴板' : '复制失败'); return ok; });
-  }
-
   function _shareSongs() {
     var sel = document.getElementById('shareSource');
     var v = sel ? sel.value : 'favorites';
@@ -984,13 +899,6 @@
     if (settingsBtn) settingsBtn.addEventListener('click', function () { _refreshShareSources(); });
     var bExport = document.getElementById('btnExportText');
     if (bExport) bExport.addEventListener('click', function () { _shareSongs().then(function (r) { if (!r.songs.length) return _toast('没有可导出的歌曲'); return exportText(r.songs, r.name); }); });
-    var bImage = document.getElementById('btnShareImage');
-    if (bImage) bImage.addEventListener('click', function () { _shareSongs().then(function (r) { if (!r.songs.length) return _toast('没有可分享的歌曲'); return renderShareCanvas(r.songs, r.name).then(function (c) { return shareImage(c, r.name); }); }); });
-    var bNative = document.getElementById('btnShareNative');
-    if (bNative) {
-      if (!navigator.share) bNative.hidden = true;
-      bNative.addEventListener('click', function () { _shareSongs().then(function (r) { if (!r.songs.length) return _toast('没有可分享的歌曲'); return shareNative(buildShareText(r.songs)); }); });
-    }
   }
 
   // ===== B-14 悬浮歌词 =====
@@ -1486,9 +1394,6 @@
     closeNpSheet: closeNpSheet,
     buildShareText: buildShareText,
     exportText: exportText,
-    renderShareCanvas: renderShareCanvas,
-    shareImage: shareImage,
-    shareNative: shareNative,
     toggleFloatLyrics: toggleFloatLyrics,
     initSmart: initSmart,
     buildSmart: buildSmart,
