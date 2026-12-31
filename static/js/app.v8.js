@@ -339,7 +339,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
         if (h.length > 0) {
           html += '<div style="padding:6px 12px;font-size:0.72rem;color:var(--text-dim);display:flex;justify-content:space-between;">搜索历史<button onclick="clearSearchHistory()" style="background:transparent;border:none;color:var(--text-dim);cursor:pointer;font-size:0.7rem;">清空</button></div>';
           h.forEach(function(item) {
-            html += '<div onclick="pickSuggest(\'' + item.replace(/'/g, "\\'") + '\')" style="padding:8px 12px;cursor:pointer;font-size:0.85rem;border-top:1px solid var(--border);">🕒 ' + escapeHtml(item) + '</div>';
+            html += '<div onclick="pickSuggest(\'' + item.replace(/'/g, "\\'") + '\')" style="padding:8px 12px;cursor:pointer;font-size:0.85rem;border-top:1px solid var(--border);display:flex;align-items:center;gap:6px;"><svg class="ic" style="width:14px;height:14px;flex-shrink:0;color:var(--text-dim);"><use href="#i-history"/></svg><span>' + escapeHtml(item) + '</span></div>';
           });
         } else {
           html = '<div style="padding:10px 12px;font-size:0.78rem;color:var(--text-dim);">暂无搜索历史</div>';
@@ -348,7 +348,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       apiFetch(API + '/search/suggest?q=' + encodeURIComponent(q)).then(r => r.json()).then(function(d) {
         var sg = (d && d.suggestions) || [];
         sg.forEach(function(s) {
-          html += '<div onclick="pickSuggest(\'' + String(s).replace(/'/g, "\\'") + '\')" style="padding:8px 12px;cursor:pointer;font-size:0.85rem;border-top:1px solid var(--border);">🔍 ' + escapeHtml(s) + '</div>';
+          html += '<div onclick="pickSuggest(\'' + String(s).replace(/'/g, "\\'") + '\')" style="padding:8px 12px;cursor:pointer;font-size:0.85rem;border-top:1px solid var(--border);display:flex;align-items:center;gap:6px;"><svg class="ic" style="width:14px;height:14px;flex-shrink:0;color:var(--text-dim);"><use href="#i-search"/></svg><span>' + escapeHtml(s) + '</span></div>';
         });
         panel.innerHTML = html;
         panel.style.display = html ? 'block' : 'none';
@@ -455,8 +455,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
           var sidCheck = song._bvid || song.id || '';
           var isChecked = state.multiSelectSongs.some(function(s) { return (s._bvid || s.id) === sidCheck; });
           var chk = document.createElement('div');
-          chk.style.cssText = 'width:22px;height:22px;border:2px solid ' + (isChecked ? 'var(--primary-start)' : 'var(--border)') + ';border-radius:4px;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:0.7rem;cursor:pointer;margin-right:4px;';
-          chk.textContent = isChecked ? '✓' : '';
+          chk.style.cssText = 'width:22px;height:22px;border:2px solid ' + (isChecked ? 'var(--primary-start)' : 'var(--border)') + ';border-radius:4px;display:flex;align-items:center;justify-content:center;flex-shrink:0;cursor:pointer;margin-right:4px;';
+          chk.innerHTML = isChecked ? '<svg class="ic" style="width:14px;height:14px;color:var(--primary-start);"><use href="#i-check"/></svg>' : '';
           chk.onclick = function(e) { e.stopPropagation(); toggleSongSelect(song); };
           card.appendChild(chk);
         }
@@ -1353,21 +1353,21 @@ window.__APP_VERSION = "20260606-commercial-polish";
       // 鏋勫缓鏍煎紡閫夋嫨寮圭獥
       var modalHtml = '<div class="modal-overlay" id="downloadFormatModal" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.8);z-index:3000;display:flex;align-items:center;justify-content:center;">';
       modalHtml += '<div class="modal" style="background:var(--card);padding:20px;border-radius:12px;max-width:400px;width:90%;">';
-      modalHtml += '<h3 style="margin:0 0 15px 0;color:var(--fg);font-size:1.1rem;">📜 下载格式选择</h3>';
+      modalHtml += '<h3 style="margin:0 0 15px 0;color:var(--fg);font-size:1.1rem;display:flex;align-items:center;gap:6px;"><svg class="ic" style="width:18px;height:18px;"><use href="#i-download"/></svg>下载格式选择</h3>';
       modalHtml += '<p style="color:var(--text-dim);margin:0 0 15px 0;font-size:0.85rem;">共选择 ' + state.multiSelectSongs.length + ' 首歌曲</p>';
       modalHtml += '<div style="display:flex;gap:10px;flex-wrap:wrap;">';
       
       // MP3下载按钮
       modalHtml += '<button onclick="executeDownload(\'mp3\')" style="flex:1;min-width:120px;padding:12px;background:linear-gradient(135deg,#667eea,#764ba2);color:white;border:none;border-radius:8px;cursor:pointer;font-size:0.9rem;">';
-      modalHtml += '📍 MP3音乐<br><small style="font-size:0.7rem;">仅音频文件</small></button>';
+      modalHtml += '<svg class="ic" style="width:16px;height:16px;vertical-align:-2px;"><use href="#i-note"/></svg> MP3音乐<br><small style="font-size:0.7rem;">仅音频文件</small></button>';
       
       // MP4下载按钮  
       modalHtml += '<button onclick="executeDownload(\'mp4\')" style="flex:1;min-width:120px;padding:12px;background:linear-gradient(135deg,#48bb78,#38a169);color:white;border:none;border-radius:8px;cursor:pointer;font-size:0.9rem;">';
-      modalHtml += '📀 MP4视频<br><small style="font-size:0.7rem;">音视频混合</small></button>';
+      modalHtml += '<svg class="ic" style="width:16px;height:16px;vertical-align:-2px;"><use href="#i-disc"/></svg> MP4视频<br><small style="font-size:0.7rem;">音视频混合</small></button>';
       
       // 混合下载按钮
       modalHtml += '<button onclick="executeDownload(\'mixed\')" style="flex:1;min-width:120px;padding:12px;background:linear-gradient(135deg,#ed8936,#dd6b20);color:white;border:none;border-radius:8px;cursor:pointer;font-size:0.9rem;">';
-      modalHtml += '📝 混合下载<br><small style="font-size:0.7rem;">按平台自动选择</small></button>';
+      modalHtml += '<svg class="ic" style="width:16px;height:16px;vertical-align:-2px;"><use href="#i-download"/></svg> 混合下载<br><small style="font-size:0.7rem;">按平台自动选择</small></button>';
       
       modalHtml += '</div>';
       modalHtml += '<button onclick="closeDownloadModal()" style="width:100%;margin-top:15px;padding:10px;background:var(--input-bg);color:var(--text-dim);border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:0.85rem;">取消</button>';
@@ -1815,7 +1815,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
         loadDownloadRecords();
       } else if (view === 'search') {
         if (window.UIv2 && typeof UIv2.initContinue === 'function') { try { UIv2.initContinue(); } catch (e) {} }
-        songList.innerHTML = '<div class="empty-state"><span class="icon">🎵</span><p>输入关键词开始搜索</p></div>';
+        songList.innerHTML = '<div class="empty-state"><svg class="ic empty-ic"><use href="#i-search"/></svg><p>输入关键词开始搜索</p></div>';
         // The search page only shows results when actually searched (triggered by search box input)
         // Use state._searched to mark if actively searched through search box
         if (state._searched && state.searchResults.length > 0) {

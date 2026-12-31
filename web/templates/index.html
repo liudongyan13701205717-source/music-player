@@ -7,7 +7,7 @@
   <title>音乐聚合播放器</title>
   <link rel="manifest" href="/static/manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-  <link rel="stylesheet" href="/static/css/style.css?v=20261231d">
+  <link rel="stylesheet" href="/static/css/style.css?v=20261231e">
   <script src="/static/js/qrcode.min.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
@@ -62,6 +62,9 @@
     <symbol id="i-lyrics" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></symbol>
     <symbol id="i-ab-loop" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zM12 13v-1h-1l-1 .5v.5h1.5v3H11v-3h1z"/></symbol>
     <symbol id="i-speed" viewBox="0 0 24 24"><path d="M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.57 6.78l1.85-1.23A10 10 0 0 0 3.07 18h17.86a10 10 0 0 0-.55-9.43zM13 3l3.5 3.5-3.5 3.5V3z"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></symbol>
+    <symbol id="i-disc" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm0-14c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6zm0 10c-2.21 0-4-1.79-4-4s1.79-4 4-4 4 1.79 4 4-1.79 4-4 4z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
   </svg>
 
   <!-- 顶栏：菜单 + logo + 搜索 + 设置 -->
@@ -137,7 +140,7 @@
     <div id="continueRow" class="continue-row" style="display:none;" aria-label="继续听"></div>
     <div class="song-list" id="songList">
       <div class="empty-state">
-        <span class="icon">🎧</span>
+        <svg class="ic empty-ic"><use href="#i-headphones"/></svg>
         <p>输入关键词开始搜索</p>
       </div>
     </div>
@@ -325,15 +328,15 @@
   <div id="lyricsPanel" style="display:none;position:fixed;right:16px;bottom:110px;width:340px;max-height:55vh;overflow-y:auto;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;z-index:900;box-shadow:0 8px 30px rgba(0,0,0,0.35);">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
       <span style="font-size:0.85rem;font-weight:600;">歌词</span>
-      <button onclick="toggleLyricsPanel(false)" style="background:transparent;border:none;color:var(--text-dim);cursor:pointer;font-size:1rem;">✕</button>
+      <button onclick="toggleLyricsPanel(false)" aria-label="关闭歌词" title="关闭歌词" style="background:transparent;border:none;color:var(--text-dim);cursor:pointer;font-size:1rem;padding:4px;display:inline-flex;align-items:center;"><svg class="ic" style="width:14px;height:14px;"><use href="#i-close"/></svg></button>
     </div>
     <div id="lyricsContent" style="font-size:0.85rem;line-height:1.9;color:var(--text-dim);">暂无歌词</div>
   </div>
   <!-- B-8 歌曲信息面板 -->
   <div id="songInfoPanel" style="display:none;position:fixed;right:16px;top:80px;width:340px;max-height:60vh;overflow-y:auto;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;z-index:901;box-shadow:0 8px 30px rgba(0,0,0,0.35);">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-      <span style="font-size:0.85rem;font-weight:600;">🎵 歌曲信息</span>
-      <button onclick="closeSongInfo()" style="background:transparent;border:none;color:var(--text-dim);cursor:pointer;font-size:1rem;">✕</button>
+      <span style="font-size:0.85rem;font-weight:600;display:inline-flex;align-items:center;gap:6px;"><svg class="ic" style="width:14px;height:14px;"><use href="#i-note"/></svg>歌曲信息</span>
+      <button onclick="closeSongInfo()" aria-label="关闭歌曲信息" title="关闭歌曲信息" style="background:transparent;border:none;color:var(--text-dim);cursor:pointer;font-size:1rem;padding:4px;display:inline-flex;align-items:center;"><svg class="ic" style="width:14px;height:14px;"><use href="#i-close"/></svg></button>
     </div>
     <div id="songInfoContent" style="font-size:0.8rem;color:var(--text-dim);line-height:1.8;"></div>
     <div style="margin-top:10px;">
@@ -345,7 +348,7 @@
   <!-- 通知 -->
   <div class="toast" id="toast"></div>
   <audio id="audio" preload="auto" playsinline></audio>
-  <script src="/static/js/app.v8.js?v=20261231b"></script>
+  <script src="/static/js/app.v8.js?v=20261231c"></script>
   <script src="/static/js/ui.v2.js"></script>
 </body>
 </html>

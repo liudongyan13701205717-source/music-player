@@ -450,7 +450,9 @@ img { display: block; }
 }
 .empty-state .icon { font-size: 44px; margin-bottom: 12px; display: block; }
 .empty-state .empty-ic { width: 44px; height: 44px; margin: 0 auto 12px; display: block; color: var(--text-dim); opacity: 0.9; }
-.empty-state .empty-ic.pulse { animation: empty-pulse 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: no-preference) {
+  .empty-state .empty-ic.pulse { animation: empty-pulse 1.6s ease-in-out infinite; }
+}
 @keyframes empty-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.95; } }
 .empty-state p { font-size: var(--fs-14); }
 .ms-icon { display: inline-flex; align-items: center; }
@@ -827,7 +829,8 @@ img { display: block; }
   font-weight: 600;
   color: var(--text);
 }
-.pop-close { width: 28px; height: 28px; }
+.pop-close { width: 28px; height: 28px; position: relative; }
+.pop-close::after { content: ''; position: absolute; inset: -8px; }
 .pop-close .ic { width: 14px; height: 14px; }
 #btnSpeed { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 #btnSpeed .speed-val {
@@ -889,7 +892,7 @@ img { display: block; }
   top: 1px;
   width: 5px;
   height: 10px;
-  border: solid #fff;
+  border: solid var(--on-accent);
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }
