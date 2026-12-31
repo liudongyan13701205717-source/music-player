@@ -1735,7 +1735,33 @@ async function testMobile() {
     want(n.hasClose === true && n.closed === true, '#npSheet 关闭按钮存在且可关闭', { hasClose: n.hasClose, closed: n.closed });
     want(n.lyricsKeptAfterEsc === true, '歌词面板开着且从未开过 npSheet：Escape 不误关歌词面板', n.lyricsKeptAfterEsc);
     want(n.sheetReopened === true && n.sheetClosedAgain === true, 'npSheet 可再次开合且正常关闭', { reopened: n.sheetReopened, closed: n.sheetClosedAgain });
-    want(n.lyricsKeptAfterSheet === true, 'npSheet 开合后歌词面板保持打开前状态（_npLyricsWasOpen 还原）', n.lyricsKeptAfterSheet);
+    want(n.lyricsKeptAfterSheet === true, 'npSheet 开合后歌词面板保持打开前状态（_npLyricsWasOpen 还原）', n.lyricsKeptAfterSheet);
+
+    // ④ v2.0.1 手机减拥挤：播放条单行迷你条；点标题区展开全屏页；卡片不显示独立播放钮
+    const r4 = await runAsync('mobile-mini', `(async () => {
+      const wait = ms => new Promise(r => setTimeout(r, ms));
+      const out = {};
+      renderSongs([{ id: 'bilibili_BVm1', _bvid: 'BVm1', platform: 'bilibili', title: '迷你条测试曲', artist: '某某', duration: 180, cover_url: '' }]);
+      await wait(200);
+      out.playerBarH = Math.round(document.getElementById('playerBar').getBoundingClientRect().height);
+      const pb = document.querySelector('#playerBar .now-playing');
+      pb.click(); await wait(400);
+      out.npOpen = !document.getElementById('npSheet').hasAttribute('hidden');
+      document.querySelector('#npSheet [data-np-close]').click(); await wait(200);
+      out.npClosed = document.getElementById('npSheet').hasAttribute('hidden');
+      const pbtn = document.querySelector('#songList .song-card [aria-label="播放"]');
+      out.cardPlayBtnHidden = pbtn ? getComputedStyle(pbtn).display === 'none' : true;
+      out.scrollW = document.documentElement.scrollWidth;
+      return out;
+    })()`);
+    if (healthy(r4) && r4.result) {
+      const m4 = r4.result;
+      want(m4.playerBarH > 0 && m4.playerBarH <= 70, '播放条是单行迷你条（≤70px，不挤占列表）', m4.playerBarH);
+      want(m4.npOpen === true, '点迷你条标题区展开全屏播放页', m4.npOpen);
+      want(m4.npClosed === true, '全屏播放页可关闭', m4.npClosed);
+      want(m4.cardPlayBtnHidden === true, '卡片不显示独立播放圆钮（整卡可点）', m4.cardPlayBtnHidden);
+      want(m4.scrollW <= 375, '迷你条布局下无横向滚动', m4.scrollW);
+    }
 
     // ③ 卡片触达高度：渲染 3 张卡，每张 ≥ 44px
     const songs = [

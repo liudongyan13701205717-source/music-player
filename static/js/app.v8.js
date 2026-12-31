@@ -578,6 +578,17 @@ window.__APP_VERSION = "20260606-commercial-polish";
           playSong(song);
         };
         actions.appendChild(playBtn);
+        // 整卡可点（手机上播放圆钮隐藏，点封面/标题即播放）；按钮区自己的点击不冒泡到这里
+        card.addEventListener('click', function (e) {
+          if (state.multiSelectMode) return;
+          if (e.target.closest('button')) return;
+          if (state._currentRenderSongs !== songs) {
+            state._currentRenderSongs = songs;
+            state.queue = songs.slice();
+            state.currentIndex = i;
+          }
+          playSong(song);
+        });
         // 下载支持 B 站源（MP3/MP4）与网易云（仅 MP3）；其他平台不显示按钮
         // F2: 下载入口移入行内 ⋯ 菜单（UIv2.openSongMenu）
         const favBtn = document.createElement('button');

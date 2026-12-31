@@ -1293,9 +1293,9 @@ select::-ms-expand { display: none; }
 
 /* ============ 窄窗口降级（<768px 移动端适配） ============ */
 @media (max-width: 767px) {
-  /* ---- 布局变量：播放条改为三行堆叠，加高 ---- */
+  /* ---- 布局变量：播放条改为单行迷你条（点击标题区展开全屏播放页）---- */
   :root {
-    --playerbar-h: 150px;
+    --playerbar-h: 64px;
   }
 
   /* ---- 抽屉遮罩 ---- */
@@ -1354,29 +1354,54 @@ select::-ms-expand { display: none; }
   /* ---- 继续听行：chips 换行（默认已 wrap，收紧标题） ---- */
   .continue-chip { max-width: 200px; }
 
-  /* ---- 歌曲卡片：行内按钮触达 ≥44px ---- */
+  /* ---- 歌曲卡片：整卡可点（点封面/标题即播放），行内只留 ♥ 与 ⋯，标题拿到全部宽度 ---- */
+  .song-card { cursor: pointer; }
+  .song-card .action-btn.icon-only[aria-label="播放"] { display: none !important; }
   .action-btn { height: 44px; }
   .action-btn.icon-only { width: 44px; height: 44px; }
   .action-btn.icon-only .ic { width: 20px; height: 20px; }
   .song-menu-btn { width: 44px; height: 44px; }
   .song-menu-btn .ic { width: 18px; height: 18px; }
   .menu-item { min-height: 44px; }
+  .song-info { min-width: 0; }
+  .song-title { font-size: var(--fs-14); }
+  /* 视图头：「多选下载」收成图标按钮，不再占一整块 */
+  #multiSelectToggle { padding: 0 10px; }
+  #multiSelectToggle span:last-child { display: none; }
+  #viewHead { gap: 6px; }
 
-  /* ---- 播放条：纵向堆叠（正在播放 / 进度 / 控件），无横向溢出 ---- */
+  /* ---- 播放条：单行迷你条（封面 · 标题/歌手 · 播放 · 下一首 · 展开）----
+     手机上把 150px 的三行堆叠压成 64px 一行，列表可见区域多出 ~200px；
+     进度/音量/模式/更多都收进上滑展开的全屏「正在播放」页。 */
   #playerBar .player-panel {
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: center;
-    gap: 4px;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
     padding: 6px 10px;
+    height: 64px;
   }
-  .now-playing { width: auto; flex: 1; min-width: 0; gap: 10px; }
-  .now-cover { width: 40px; height: 40px; }
+  .now-playing { width: auto; flex: 1; min-width: 0; gap: 8px; cursor: pointer; }
+  .now-cover { width: 44px; height: 44px; }
   .eq-bars { display: none; }
-  .progress-section { flex: none; width: 100%; }
-  .time-display { margin-top: 0; }
-  .controls-row { flex: none; flex-wrap: wrap; justify-content: center; gap: 2px; }
-  .btn-play { width: 48px; height: 48px; margin: 0 2px; }
+  .now-title { font-size: var(--fs-13); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .now-artist { font-size: var(--fs-12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .progress-section { display: none !important; }        /* 进度在全屏播放页 */
+  .volume-row { display: none !important; }
+  .controls-row { flex: none; flex-wrap: nowrap; gap: 0; }
+  .controls-row #btnPrev,
+  .controls-row #moreBtn,
+  .controls-row #queueBtn,
+  .controls-row #miniToggle,
+  .controls-row #npExpand { display: none !important; }   /* 收进全屏页 */
+  .controls-row #btnPlay { width: 44px; height: 44px; margin: 0; }
+  .controls-row #btnNext { width: 40px; height: 40px; }
+  .btn-play { width: 44px; height: 44px; }
+  /* 迷你条顶部一条细进度线（不用滑杆也能看到进度） */
+  #playerBar::before {
+    content: ''; position: absolute; left: 0; top: 0; height: 2px; width: var(--mini-progress, 0%);
+    background: var(--accent); transition: width 0.25s linear; z-index: 2;
+  }
+  #playerBar { position: fixed; }
   /* 触屏滑块：加高视觉与触点（轨道仍是 4px） */
   .progress-bar, .volume-slider { height: 28px; }
   .progress-bar::-webkit-slider-thumb, .volume-slider::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; }

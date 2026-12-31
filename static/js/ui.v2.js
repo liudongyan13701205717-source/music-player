@@ -808,6 +808,19 @@
   if (menuBtnEl) menuBtnEl.addEventListener('click', toggleDrawer);
   var npExpandBtn = document.getElementById('npExpand');
   if (npExpandBtn) npExpandBtn.addEventListener('click', openNpSheet);
+  // 手机迷你条：点标题区展开全屏播放页；顶部细进度线跟随播放
+  (function miniBar() {
+    var np = document.querySelector('#playerBar .now-playing');
+    if (np) np.addEventListener('click', function (e) {
+      if (window.matchMedia && window.matchMedia('(max-width: 767px)').matches) openNpSheet();
+    });
+    var a = document.getElementById('audio');
+    var bar = document.getElementById('playerBar');
+    if (a && bar) a.addEventListener('timeupdate', function () {
+      if (!isFinite(a.duration) || a.duration <= 0) return;
+      bar.style.setProperty('--mini-progress', (a.currentTime / a.duration * 100).toFixed(2) + '%');
+    });
+  })();
   var npCloseBtn = document.getElementById('npCloseBtn');
   if (npCloseBtn) npCloseBtn.addEventListener('click', closeNpSheet);
 
