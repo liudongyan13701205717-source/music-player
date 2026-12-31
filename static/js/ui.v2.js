@@ -622,6 +622,9 @@
     } catch (e) {}
   }
   restoreMini();
+  // 绑定迷你模式按钮（B-13）：与其他按钮一致，脚本加载时直绑
+  var _miniToggleBtn = document.getElementById('miniToggle');
+  if (_miniToggleBtn) _miniToggleBtn.addEventListener('click', toggleMini);
 
   window.UIv2 = {
     toggleSettings: toggleSettings,

@@ -1346,7 +1346,7 @@ async function testSleep() {
     window.state.queue = []; window.state.currentIndex = -1;
     // 4) 分钟档取代 after-track：关 → 15
     btn.click(); await wait(30);
-    out.minute = { mode: mode(), title: btn.title };
+    out.minute = { mode: mode(), title: btn.title, toast: document.getElementById('toast').textContent };
     // 收尾：关掉睡眠定时（mode 回关；从 15 需 5 步回到关）
     btn.click(); await wait(20); btn.click(); await wait(20);
     btn.click(); await wait(20); btn.click(); await wait(20);
@@ -1371,8 +1371,8 @@ async function testSleep() {
        'after-track 触发后模式已清除', s.afterEnded.mode);
   want(/播完当前曲目|停止播放/.test(s.afterEnded.toast || ''),
        'after-track 触发后 toast 提示已播完当前曲目并停止', s.afterEnded.toast);
-  want(s.minute && s.minute.mode === '15' && /15/.test(s.minute.title || ''),
-       '后续武装分钟档（15）取代 after-track 模式', s.minute);
+  want(s.minute && s.minute.mode === '15' && /15/.test(s.minute.title || '') && /15分钟后停止播放/.test(s.minute.toast || ''),
+       '后续武装分钟档（15）取代 after-track 模式（标题 + 恢复的 N分钟后停止播放 toast）', s.minute);
   want(!s.cleaned.mode || s.cleaned.mode === 'off', '收尾：睡眠定时已关闭', s.cleaned);
 }
 
@@ -1395,6 +1395,10 @@ async function testMini() {
     localStorage.setItem('music_mini', '1');
     if (typeof window.UIv2.restoreMini === 'function') window.UIv2.restoreMini();
     out.restored2 = { compact: bar.className, stored: localStorage.getItem('music_mini') };
+    // #miniToggle 真实点击绑定：compact 状态被翻转（on → off，再点回 on）
+    mt.click(); await wait(30);
+    out.clickToggle = { compact: bar.className, stored: localStorage.getItem('music_mini') };
+    mt.click(); await wait(30);
     window.UIv2.toggleMini(); await wait(30);   // 收尾还原
     out.cleaned = { compact: bar.className, stored: localStorage.getItem('music_mini') };
     return out;
@@ -1409,6 +1413,8 @@ async function testMini() {
   want(!/compact/.test(s.restored.compact) && s.restored.stored === '0',
        '再次 toggleMini → 恢复正常条 + localStorage=0', s.restored);
   want(/compact/.test(s.restored2.compact), 'init 可按 music_mini=1 恢复迷你状态', s.restored2);
+  want(!/compact/.test(s.clickToggle.compact) && s.clickToggle.stored === '0',
+       '点击 #miniToggle 真实绑定生效（compact 被点击翻转）', s.clickToggle);
   want(!/compact/.test(s.cleaned.compact) && (!s.cleaned.stored || s.cleaned.stored === '0'),
        '收尾：迷你模式已还原', s.cleaned);
 }

@@ -575,6 +575,8 @@ img { display: block; }
 #playerBar.compact .progress-section,
 #playerBar.compact .volume-row,
 #playerBar.compact .eq-bars,
+#playerBar.compact #vizPanel,
+#playerBar.compact #vizCanvas,
 #playerBar.compact #moreBtn,
 #playerBar.compact #queueBtn,
 #playerBar.compact #npExpand { display: none !important; }

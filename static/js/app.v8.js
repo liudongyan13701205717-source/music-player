@@ -1180,6 +1180,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
         setSleepMode('after-track');
       } else {
         setSleepTimer(parseInt(next, 10) || 0);
+        if (next !== 'off') showToast('😴 ' + parseInt(next, 10) + '分钟后停止播放');
       }
     }
     function setSleepMode(mode) {
