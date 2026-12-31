@@ -386,14 +386,20 @@ def test_ffmpeg_env_override(monkeypatch, tmp_path):
 
 
 def test_ffmpeg_none_when_absent(monkeypatch):
+    """所有来源都没有时 → None。CI 装了 imageio-ffmpeg，所以要把它的 import 也挡掉。"""
+    import builtins, sys
     import core.ffmpeg as cf
     monkeypatch.setattr(cf, "_bundled_candidates", lambda: [])
     monkeypatch.setattr(cf.shutil, "which", lambda n: None)
     monkeypatch.delenv("MUSIC_FFMPEG_PATH", raising=False)
     monkeypatch.delenv("FFMPEG_BINARY", raising=False)
-    import sys
-    monkeypatch.setattr(sys, "modules", {k: v for k, v in sys.modules.items() if k != "imageio_ffmpeg"})
-    # imageio_ffmpeg 未安装 → ImportError → None
+    sys.modules.pop("imageio_ffmpeg", None)
+    real_import = builtins.__import__
+    def no_imageio(name, *a, **k):
+        if name.startswith("imageio_ffmpeg"):
+            raise ImportError("blocked for test")
+        return real_import(name, *a, **k)
+    monkeypatch.setattr(builtins, "__import__", no_imageio)
     cf._CACHED["key"] = None
     assert cf.has_ffmpeg() is False
 
