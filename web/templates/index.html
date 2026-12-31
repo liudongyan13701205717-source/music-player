@@ -266,6 +266,22 @@
       <input class="volume-slider" type="range" id="gainSlider" min="100" max="200" value="100" step="5" />
       <span id="gainLabel" class="gain-label">100%</span>
     </div>
+    <div class="eq-row">
+      <label class="eq-title" for="eqPreset">均衡器</label>
+      <select id="eqPreset" class="eq-select" aria-label="均衡器预设">
+        <option value="pop">流行</option>
+        <option value="classical">古典</option>
+        <option value="vocal">人声</option>
+        <option value="bass">低音增强</option>
+        <option value="custom">自定义</option>
+      </select>
+      <button class="ctrl-btn eq-reset" id="eqReset" aria-label="重置均衡器" title="重置均衡器">重置</button>
+    </div>
+    <div class="eq-bands">
+      <div class="eq-band"><span class="eq-band-name">低</span><input type="range" class="eq-slider" id="eqLow" min="-12" max="12" step="1" value="0" aria-label="低频增益（分贝）" /><span class="eq-val" id="eqLowVal">0dB</span></div>
+      <div class="eq-band"><span class="eq-band-name">中</span><input type="range" class="eq-slider" id="eqMid" min="-12" max="12" step="1" value="0" aria-label="中频增益（分贝）" /><span class="eq-val" id="eqMidVal">0dB</span></div>
+      <div class="eq-band"><span class="eq-band-name">高</span><input type="range" class="eq-slider" id="eqHigh" min="-12" max="12" step="1" value="0" aria-label="高频增益（分贝）" /><span class="eq-val" id="eqHighVal">0dB</span></div>
+    </div>
   </div>
 
   <!-- F2 歌曲行内 ⋯ 菜单（菜单项由 ui.v2.js 按音源动态填充） -->

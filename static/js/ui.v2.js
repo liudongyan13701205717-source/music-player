@@ -235,6 +235,45 @@
     if (window.musicViz && typeof window.musicViz.cycleVizMode === 'function') window.musicViz.cycleVizMode();
   });
 
+  // F4 均衡器：预设下拉 + 三段滑杆 + 重置（状态与持久化收在 app.v8.js 的 window.musicEq）。
+  // 手动动滑杆 → 预设翻回「自定义」；打开弹层/页面加载时把存储值同步到控件。
+  var EQ_BANDS = [['eqLow', 'low'], ['eqMid', 'mid'], ['eqHigh', 'high']];
+  function eqSyncUi() {
+    var eq = window.musicEq;
+    var sel = document.getElementById('eqPreset');
+    if (!eq || !sel) return;
+    sel.value = typeof eq.getPreset === 'function' ? eq.getPreset() : 'custom';
+    var bands = typeof eq.getBands === 'function' ? eq.getBands() : { low: 0, mid: 0, high: 0 };
+    EQ_BANDS.forEach(function (p) {
+      var el = document.getElementById(p[0]);
+      if (el) el.value = String(bands[p[1]]);
+      var val = document.getElementById(p[0] + 'Val');
+      if (val) {
+        var v = Number(bands[p[1]]) || 0;
+        val.textContent = (v > 0 ? '+' : '') + v + 'dB';
+      }
+    });
+  }
+  var eqPresetEl = document.getElementById('eqPreset');
+  if (eqPresetEl) eqPresetEl.addEventListener('change', function () {
+    if (window.musicEq && typeof window.musicEq.setPreset === 'function') window.musicEq.setPreset(eqPresetEl.value);
+    eqSyncUi();
+  });
+  EQ_BANDS.forEach(function (p) {
+    var el = document.getElementById(p[0]);
+    if (!el) return;
+    el.addEventListener('input', function () {
+      if (window.musicEq && typeof window.musicEq.setBand === 'function') window.musicEq.setBand(p[1], parseFloat(el.value));
+      eqSyncUi();
+    });
+  });
+  var eqResetEl = document.getElementById('eqReset');
+  if (eqResetEl) eqResetEl.addEventListener('click', function () {
+    if (window.musicEq && typeof window.musicEq.reset === 'function') window.musicEq.reset();
+    eqSyncUi();
+  });
+  eqSyncUi();
+
   // ===== F1 播放队列面板 =====
   // 直接渲染 window.state.queue（additive：只读展示 + 行内增删排序，不改播放逻辑）。
   // data-idx = state.queue 里的真实下标；currentIndex 对应项标 .current。

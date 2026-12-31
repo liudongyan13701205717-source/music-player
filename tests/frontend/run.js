@@ -398,6 +398,135 @@ async function testViz2() {
   want(s.invalidMode[0] === 'bars' && s.invalidMode[1] === 'bars', "setVizMode('nope') → 回落 bars 并写回存储", s.invalidMode);
 }
 
+// =====================================================================
+// 4c. F4 均衡器：3 段 BiquadFilterNode（lowshelf/peaking/highshelf）+ 预设 + music_eq 持久化
+//     复用 b6-gain 的 AUDIO_STUB + 真实 AudioContext；无 AudioContext 时主组 SKIP，
+//     「无 AudioContext 静默 no-op」与「损坏 JSON 回落 flat」用独立页面（init 阶段桩掉/预置）断言。
+// =====================================================================
+const EQ_PRESET_TABLE = { pop: [4, -1, 2], classical: [3, 0, 3], vocal: [-3, 4, 1], bass: [8, -2, 0], custom: [0, 0, 0] };
+
+async function testEq() {
+  group('eq 均衡器');
+  const r = await runAsync('eq', `(async () => {
+    const out = { ac: typeof AudioContext };
+    const $ = (id) => document.getElementById(id);
+    const setV = (el, v) => { el.value = String(v); el.dispatchEvent(new Event('input', { bubbles: true })); };
+    const readLs = () => { try { return JSON.parse(localStorage.getItem('music_eq') || 'null'); } catch (e) { return 'CORRUPT'; } };
+    const eq = window.musicEq || null;
+    out.hasMusicEq = !!eq && ['setPreset', 'setBand', 'getBands', 'reset'].every((k) => typeof eq[k] === 'function');
+    const sel = $('eqPreset');
+    out.selExists = !!sel;
+    out.selOptions = sel ? Array.from(sel.options).map((o) => o.value) : [];
+    out.selAria = sel ? (sel.getAttribute('aria-label') || '') : '';
+    out.sliders = ['eqLow', 'eqMid', 'eqHigh'].map((id) => { const el = $(id); return el ? [el.min, el.max, el.getAttribute('aria-label') || ''] : null; });
+    out.hasReset = !!$('eqReset');
+    if (!eq || !sel) return out;
+    eq.setPreset('vocal');
+    out.vocalBands = eq.getBands();
+    out.vocalLs = readLs();
+    eq.setBand('low', 8);
+    out.afterLow8 = [eq.getPreset(), readLs().preset, eq.getBands().low];
+    out.clampLow99 = eq.setBand('low', 99);
+    eq.setBand('mid', -99);
+    out.clampMid = eq.getBands().mid;
+    sel.value = 'pop'; sel.dispatchEvent(new Event('change', { bubbles: true }));
+    out.popUi = [$('eqLow').value, $('eqMid').value, $('eqHigh').value];
+    out.popLs = readLs();
+    setV($('eqMid'), -4);
+    out.afterMidMove = [sel.value, readLs().preset, readLs().mid];
+    $('eqReset').click();
+    out.afterReset = [sel.value, eq.getBands(), readLs()];
+    if (typeof AudioContext !== 'undefined') {
+      const proto = AudioContext.prototype; out.mesCalls = 0;
+      const orig = proto.createMediaElementSource;
+      proto.createMediaElementSource = function (el) { out.mesCalls++; return orig.call(this, el); };
+      const a = $('audio'); a.src = 'blob:test'; a.play();
+      await new Promise((r2) => setTimeout(r2, 300));
+      const g = window.getAudioGraph ? window.getAudioGraph() : null;
+      out.graphEq = (g && g.eq) ? ['low', 'mid', 'high'].map((k) => (g.eq[k] ? [g.eq[k].type, g.eq[k].frequency.value, Math.round(g.eq[k].gain.value * 100) / 100] : null)) : null;
+      out.mesCallsAfter = out.mesCalls;
+      eq.setBand('high', 5);
+      out.graphHighAfterSet = (g && g.eq && g.eq.high) ? g.eq.high.gain.value : null;
+      setV($('gainSlider'), 150);
+      await new Promise((r2) => setTimeout(r2, 100));
+      out.gain150 = (g && g.gain) ? g.gain.gain.value : null;
+    }
+    return out;
+  })()`, AUDIO_STUB);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  if (s.ac === 'undefined') { console.log('  SKIP  本机无 AudioContext'); return; }
+  const P = EQ_PRESET_TABLE;
+  want(s.hasMusicEq === true, 'musicEq API 已暴露（setPreset/setBand/getBands/reset）', s.hasMusicEq);
+  want(s.selExists === true, '#eqPreset 预设下拉存在', s.selExists);
+  want(s.selOptions.length === 5 && ['pop', 'classical', 'vocal', 'bass', 'custom'].every((k, i) => s.selOptions[i] === k),
+       '#eqPreset 含 5 个预设 option（流行/古典/人声/低音增强/自定义）', s.selOptions);
+  want(s.selAria.length > 0, '#eqPreset 有 aria-label', s.selAria);
+  want(s.sliders.every((x) => x && x[0] === '-12' && x[1] === '12' && x[2].length > 0),
+       '三段滑杆 eqLow/eqMid/eqHigh 范围 -12..12 且各有 aria-label', s.sliders);
+  want(s.hasReset === true, '#eqReset 重置按钮存在', s.hasReset);
+  if (!s.hasMusicEq) return;
+  want(s.vocalBands && s.vocalBands.low === P.vocal[0] && s.vocalBands.mid === P.vocal[1] && s.vocalBands.high === P.vocal[2],
+       "setPreset('vocal') → getBands 与预设表一致 " + JSON.stringify(P.vocal), s.vocalBands);
+  want(s.vocalLs && s.vocalLs.preset === 'vocal', 'setPreset 后 localStorage music_eq 已持久化', s.vocalLs);
+  want(s.afterLow8[0] === 'custom' && s.afterLow8[1] === 'custom' && s.afterLow8[2] === 8,
+       "setBand('low', 8) → 预设翻为 custom 且持久化", s.afterLow8);
+  want(s.clampLow99 === 12, "setBand('low', 99) → clamp 到 +12", s.clampLow99);
+  want(s.clampMid === -12, "setBand('mid', -99) → clamp 到 -12", s.clampMid);
+  want(s.popUi[0] === String(P.pop[0]) && s.popUi[1] === String(P.pop[1]) && s.popUi[2] === String(P.pop[2]),
+       '选 流行(pop)：三段滑杆同步为预设值 4/-1/2', s.popUi);
+  want(s.popLs && s.popLs.preset === 'pop' && s.popLs.low === 4 && s.popLs.mid === -1 && s.popLs.high === 2,
+       '选 流行(pop)：localStorage 写入 {"preset":"pop","low":4,"mid":-1,"high":2}', s.popLs);
+  want(s.afterMidMove[0] === 'custom' && s.afterMidMove[1] === 'custom' && s.afterMidMove[2] === -4,
+       '手动动 eqMid 滑杆 → 预设下拉翻回自定义且持久化', s.afterMidMove);
+  want(s.afterReset[0] === 'custom' && s.afterReset[1].low === 0 && s.afterReset[1].mid === 0 && s.afterReset[1].high === 0 && s.afterReset[2].low === 0,
+       '#eqReset → 全部回 0dB（flat）并持久化', s.afterReset);
+  const ge = s.graphEq || [];
+  want(ge.length === 3 && ge[0] && ge[1] && ge[2] && ge[0][0] === 'lowshelf' && ge[1][0] === 'peaking' && ge[2][0] === 'highshelf',
+       '音频图：3 个 BiquadFilterNode 类型 lowshelf/peaking/highshelf', s.graphEq);
+  want(ge.length === 3 && ge[0][1] === 200 && ge[1][1] === 1000 && ge[2][1] === 4000,
+       '音频图：转折频率 200 / 1000 / 4000 Hz', s.graphEq);
+  want(s.mesCallsAfter <= 1, '音频图：EQ 串入后 createMediaElementSource 仍只调一次', s.mesCallsAfter);
+  want(s.graphHighAfterSet === 5, "setBand('high', 5) → 图内 highshelf gain.value 同步为 5", s.graphHighAfterSet);
+  want(Math.abs((s.gain150 || 0) - 1.5) < 1e-6, '回归：EQ 串入后 gainSlider 增益数学不变（150% = 1.5）', s.gain150);
+
+  // 无 AudioContext（WebView 被禁等）：setPreset/setBand 静默 no-op，localStorage 照写
+  const r2 = await runAsync('eq-noctx', `(() => {
+    const out = {};
+    const eq = window.musicEq || null;
+    out.hasEq = !!eq;
+    if (!eq) return out;
+    try { eq.setPreset('bass'); out.presetOk = true; } catch (e) { out.presetOk = false; out.err1 = String(e); }
+    try { eq.setBand('low', 6); out.bandOk = true; } catch (e) { out.bandOk = false; out.err2 = String(e); }
+    try { out.ls = JSON.parse(localStorage.getItem('music_eq') || 'null'); } catch (e) { out.ls = 'CORRUPT'; }
+    out.graphNull = window.getAudioGraph ? (window.getAudioGraph() === null) : null;
+    return out;
+  })()`, AUDIO_STUB + '\nwindow.AudioContext = undefined; window.webkitAudioContext = undefined;');
+  if (!healthy(r2) || !r2.result) return;
+  const n = r2.result;
+  want(n.hasEq === true, '无 AudioContext 页面：musicEq 仍已暴露', n.hasEq);
+  want(n.presetOk === true && n.bandOk === true, '无 AudioContext：setPreset/setBand 静默 no-op 不抛错', { presetOk: n.presetOk, bandOk: n.bandOk });
+  want(n.ls && n.ls.preset === 'custom' && n.ls.low === 6 && n.ls.mid === -2, '无 AudioContext：localStorage 照写（bass 后改 low=6 → custom 6/-2/0）', n.ls);
+  want(n.graphNull === true, '无 AudioContext：getAudioGraph() 返回 null（建图静默跳过）', n.graphNull);
+
+  // 损坏 music_eq JSON：启动读取回落 flat，初始化不被中断
+  const r3 = await runAsync('eq-corrupt', `(() => {
+    const out = {};
+    const eq = window.musicEq || null;
+    out.started = window.__JS_STARTED === true;
+    out.hasEq = !!eq;
+    if (!eq) return out;
+    out.bands = eq.getBands();
+    out.preset = typeof eq.getPreset === 'function' ? eq.getPreset() : null;
+    return out;
+  })()`, AUDIO_STUB + "\ntry { localStorage.setItem('music_eq', '{x'); } catch (e) {}");
+  if (!healthy(r3) || !r3.result) return;
+  const c = r3.result;
+  want(c.started === true && c.hasEq === true, "损坏 music_eq='{x'：页面初始化不被中断", { started: c.started, hasEq: c.hasEq });
+  want(c.bands && c.bands.low === 0 && c.bands.mid === 0 && c.bands.high === 0 && c.preset === 'custom',
+       "损坏 music_eq='{x' → 回落 flat（custom 0/0/0）无异常", { bands: c.bands, preset: c.preset });
+}
+
 async function testFade() {
   group('b6-fade 淡入淡出');
   const r = await runAsync('b6fade', `(async () => {
@@ -1620,7 +1749,7 @@ async function testMobile() {
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
-                'b6-media': testMediaKeys, 'b6-ab': testABLoop, 'b6-gain': testGainAndViz, 'b6-fade': testFade, viz2: testViz2,
+                'b6-media': testMediaKeys, 'b6-ab': testABLoop, 'b6-gain': testGainAndViz, 'b6-fade': testFade, viz2: testViz2, eq: testEq,
                 downloads: testDownloadRecords, 'dl-quality': testDownloadQuality, 'b6-stress': testFadeStress,
                 'src-badge': testSourceBadge, 'src-fallback': testFallbackNotice, 'src-toggle': testSourceToggles,
                 'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,

@@ -2083,24 +2083,99 @@ window.__APP_VERSION = "20260606-commercial-polish";
     if (c) c.setAttribute('data-viz-mode', getVizMode());
   })();
 
+  // F4: 3-band equalizer (lowshelf 200Hz / peaking 1000Hz Q=1 / highshelf 4000Hz).
+  // Preset table + persistence live here (localStorage music_eq); UI only calls window.musicEq.
+  var EQ_LIMIT_DB = 12;
+  var EQ_PRESETS = {
+    pop: { low: 4, mid: -1, high: 2 },
+    classical: { low: 3, mid: 0, high: 3 },
+    vocal: { low: -3, mid: 4, high: 1 },
+    bass: { low: 8, mid: -2, high: 0 },
+    custom: { low: 0, mid: 0, high: 0 }
+  };
+  var eqLow = null, eqMid = null, eqHigh = null;
+  var eqState = { preset: 'custom', low: 0, mid: 0, high: 0 };
+  function eqClampDb(v) {
+    v = parseFloat(v);
+    if (!isFinite(v)) return 0;
+    return Math.max(-EQ_LIMIT_DB, Math.min(EQ_LIMIT_DB, v));
+  }
+  function saveEqState() {
+    try {
+      localStorage.setItem('music_eq', JSON.stringify({ preset: eqState.preset, low: eqState.low, mid: eqState.mid, high: eqState.high }));
+    } catch (e) {}
+  }
+  function applyEqToGraph() {
+    if (!audioCtx || !eqLow || !eqMid || !eqHigh) return;
+    try {
+      eqLow.gain.value = eqState.low;
+      eqMid.gain.value = eqState.mid;
+      eqHigh.gain.value = eqState.high;
+    } catch (e) {}
+  }
+  function loadEqState() {
+    var flat = { preset: 'custom', low: 0, mid: 0, high: 0 };
+    eqState = flat;
+    try {
+      var o = JSON.parse(localStorage.getItem('music_eq') || 'null');
+      if (o && typeof o === 'object' && EQ_PRESETS[o.preset]) {
+        eqState = {
+          preset: o.preset,
+          low: eqClampDb(typeof o.low === 'number' ? o.low : EQ_PRESETS[o.preset].low),
+          mid: eqClampDb(typeof o.mid === 'number' ? o.mid : EQ_PRESETS[o.preset].mid),
+          high: eqClampDb(typeof o.high === 'number' ? o.high : EQ_PRESETS[o.preset].high)
+        };
+      }
+    } catch (e) { eqState = flat; }
+    applyEqToGraph();
+  }
+  function eqSetPreset(name) {
+    var key = (typeof name === 'string') ? name : '';
+    if (!EQ_PRESETS[key]) return eqState.preset; // unknown preset: silent no-op
+    eqState = { preset: key, low: EQ_PRESETS[key].low, mid: EQ_PRESETS[key].mid, high: EQ_PRESETS[key].high };
+    saveEqState();
+    applyEqToGraph();
+    return eqState.preset;
+  }
+  function eqSetBand(band, gainDb) {
+    if (band !== 'low' && band !== 'mid' && band !== 'high') return null;
+    eqState[band] = eqClampDb(gainDb);
+    eqState.preset = 'custom';
+    saveEqState();
+    applyEqToGraph();
+    return eqState[band];
+  }
+  function eqGetBands() { return { low: eqState.low, mid: eqState.mid, high: eqState.high }; }
+  function eqReset() { return eqSetPreset('custom'); }
+  window.musicEq = { setPreset: eqSetPreset, setBand: eqSetBand, getBands: eqGetBands, reset: eqReset, getPreset: function () { return eqState.preset; } };
+  loadEqState();
+
   function getAudioGraph() {
-    if (audioCtx) return { ctx: audioCtx, gain: audioGainNode, analyser: analyser };
+    if (audioCtx) return { ctx: audioCtx, gain: audioGainNode, analyser: analyser, eq: { low: eqLow, mid: eqMid, high: eqHigh } };
     var AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
     try {
       audioCtx = new AC();
       var source = audioCtx.createMediaElementSource(audio);
+      eqLow = audioCtx.createBiquadFilter(); eqLow.type = 'lowshelf'; eqLow.frequency.value = 200;
+      eqMid = audioCtx.createBiquadFilter(); eqMid.type = 'peaking'; eqMid.frequency.value = 1000; eqMid.Q.value = 1;
+      eqHigh = audioCtx.createBiquadFilter(); eqHigh.type = 'highshelf'; eqHigh.frequency.value = 4000;
       audioGainNode = audioCtx.createGain();
       audioGainNode.gain.value = 1.0;
       analyser = audioCtx.createAnalyser();
       analyser.fftSize = 256;
-      source.connect(audioGainNode);
+      source.connect(eqLow);
+      eqLow.connect(eqMid);
+      eqMid.connect(eqHigh);
+      eqHigh.connect(audioGainNode);
       audioGainNode.connect(analyser);
       analyser.connect(audioCtx.destination);
-      return { ctx: audioCtx, gain: audioGainNode, analyser: analyser };
+      applyEqToGraph();
+      return { ctx: audioCtx, gain: audioGainNode, analyser: analyser, eq: { low: eqLow, mid: eqMid, high: eqHigh } };
     } catch(e) {
       console.error('Audio graph init error:', e);
       audioCtx = null; audioGainNode = null; analyser = null;
+      eqLow = null; eqMid = null; eqHigh = null;
       return null;
     }
   }

@@ -890,6 +890,100 @@ img { display: block; }
   font-variant-numeric: tabular-nums;
 }
 
+/* ============ F4 均衡器（#playerMorePop 内） ============ */
+.eq-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.eq-title {
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.eq-select {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-btn);
+  color: var(--text);
+  padding: 0 6px;
+  font-size: var(--fs-13);
+  outline: none;
+}
+.eq-select:focus { border-color: var(--accent); }
+.eq-reset {
+  height: 32px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+.eq-bands {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+}
+.eq-band {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.eq-band-name {
+  width: 16px;
+  text-align: center;
+  font-size: var(--fs-12);
+  color: var(--text-dim);
+  flex: none;
+}
+.eq-slider {
+  flex: 1;
+  min-width: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 24px;
+  background: transparent;
+  cursor: pointer;
+}
+.eq-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+}
+.eq-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-top: -5px;
+  border: none;
+}
+.eq-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+}
+.eq-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: none;
+}
+.eq-val {
+  width: 42px;
+  flex: none;
+  font-size: var(--fs-12);
+  color: var(--text-dim);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ============ F2 歌曲行内 ⋯ 菜单 ============ */
 .song-menu-btn {
   width: 32px;

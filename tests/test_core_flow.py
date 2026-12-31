@@ -224,7 +224,7 @@ def test_index_html_scripts_exist():
     srcs = re.findall(r'src="(/static/[^"]+)"', html)
     assert srcs, "index.html 未引用任何静态脚本"
     for src in srcs:
-        path = src.lstrip("/")
+        path = src.split("?")[0].lstrip("/")  # 允许 ?v=xxx 缓存穿透参数
         assert os.path.exists(path), f"引用的静态文件不存在: {src}"
 
 
