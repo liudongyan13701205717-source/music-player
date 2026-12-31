@@ -42,7 +42,8 @@ def create_app():
     from routes.my import bp as bp_my
     from routes.sources import bp as bp_sources, load_source_settings
     from routes.sync import bp as bp_sync
-    for bp in (bp_main, bp_search, bp_player, bp_favorites, bp_downloads, bp_playlists, bp_lyrics, bp_my, bp_sources, bp_sync):
+    from routes.comments import bp as bp_comments
+    for bp in (bp_main, bp_search, bp_player, bp_favorites, bp_downloads, bp_playlists, bp_lyrics, bp_my, bp_sources, bp_sync, bp_comments):
         app.register_blueprint(bp)
 
     # ── 恢复音源开关（用户关闭的音源重启后仍关闭） ──

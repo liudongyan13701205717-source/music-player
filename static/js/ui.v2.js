@@ -125,7 +125,7 @@
     { action: 'info', label: '歌曲信息', icon: '#i-info', test: function () { return true; } },
     { action: 'insert-next', label: '插入下一首', icon: '#i-next', test: function () { return true; } },
     { action: 'playlist', label: '加入歌单', icon: '#i-folder', test: function () { return true; } },
-    { action: 'note-tag', label: '笔记与标签', icon: '#i-note', test: function () { return true; } },
+    { action: 'comments', label: '评论', icon: '#i-lyrics', test: function () { return true; } },
   ];
 
   function isMobileViewport() {
@@ -188,7 +188,7 @@
     else if (action === 'download-mp4' && typeof window.downloadSong === 'function') window.downloadSong(song, 'mp4');
     else if (action === 'info' && typeof window.showSongInfo === 'function') window.showSongInfo(song);
     else if (action === 'insert-next') UIv2.insertNext(song);
-    else if (action === 'note-tag') UIv2.openNoteTag(song);
+    else if (action === 'comments') UIv2.openComments(song);
     else if (action === 'playlist' && typeof window.addSongToPlaylist === 'function') {
       window.addSongToPlaylist({ id: song._bvid ? 'bilibili_' + song._bvid : song.id, title: song.title || '', artist: song.artist || '', cover_url: song.cover_url || '', duration: song.duration || 0 });
     }
@@ -1104,104 +1104,94 @@
     }).catch(function () { renderSmartRow(); });
   }
 
-  // ===== B-12 笔记与标签（后端：/api/my/notes、/api/my/tags，设备桶匿名）=====
-  var _noteTagSong = null;
-  function _ntApi(url, opts) {
+  // ===== 评论区（替换原笔记与标签）：公开、按歌曲聚合、匿名昵称、只能删自己的 =====
+  var _commentSong = null;
+  function _cmHeaders() {
+    var h = { 'Content-Type': 'application/json' };
+    try { if (typeof window.getDeviceId === 'function' && window.getDeviceId()) h['X-Device-Id'] = window.getDeviceId(); } catch (e) {}
+    return h;
+  }
+  function _cmApi(url, opts) {
     var f = (typeof window.apiFetch === 'function') ? window.apiFetch : function (u, o) { return fetch(u, o); };
     return f(url, opts || {}).then(function (r) { return r.json(); });
   }
-  function _ntClose() {
-    var p = document.getElementById('noteTagPanel');
-    if (p) p.hidden = true;
-    _noteTagSong = null;
+  function _cmNick() {
+    try { return (localStorage.getItem('music_nick') || '').trim(); } catch (e) { return ''; }
   }
-  function _ntRenderTags(tags) {
-    var box = document.getElementById('tagChips');
-    if (!box) return;
+  function _cmFmtTime(ts) {
+    try {
+      var d = new Date((ts || 0) * 1000), diff = (Date.now() - d.getTime()) / 1000;
+      if (diff < 60) return '刚刚';
+      if (diff < 3600) return Math.floor(diff / 60) + ' 分钟前';
+      if (diff < 86400) return Math.floor(diff / 3600) + ' 小时前';
+      if (diff < 86400 * 30) return Math.floor(diff / 86400) + ' 天前';
+      return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+    } catch (e) { return ''; }
+  }
+  function _cmClose() {
+    var p = document.getElementById('commentPanel'); if (p) p.hidden = true;
+    _commentSong = null;
+  }
+  function _cmRender(list) {
+    var box = document.getElementById('commentList'); if (!box) return;
     box.innerHTML = '';
-    (tags || []).forEach(function (t) {
-      var chip = document.createElement('span');
-      chip.className = 'tag-chip';
-      chip.textContent = t;
-      var x = document.createElement('button');
-      x.className = 'tag-chip-x';
-      x.setAttribute('aria-label', '删除标签 ' + t);
-      x.textContent = '×';
-      x.addEventListener('click', function () { _ntDeleteTag(t); });
-      chip.appendChild(x);
-      box.appendChild(chip);
+    if (!list.length) {
+      var e = document.createElement('div'); e.className = 'comment-empty'; e.textContent = '还没有评论，来说两句'; box.appendChild(e); return;
+    }
+    list.forEach(function (c) {
+      var row = document.createElement('div'); row.className = 'comment-item';
+      var head = document.createElement('div'); head.className = 'comment-head';
+      var nick = document.createElement('span'); nick.className = 'comment-nick'; nick.textContent = c.nickname || '匿名听众';
+      var t = document.createElement('span'); t.className = 'comment-time'; t.textContent = _cmFmtTime(c.created_at);
+      head.appendChild(nick); head.appendChild(t);
+      if (c.mine) {
+        var del = document.createElement('button'); del.className = 'comment-del'; del.setAttribute('aria-label', '删除评论'); del.textContent = '删除';
+        del.addEventListener('click', function () {
+          if (typeof window.confirm === 'function' && !window.confirm('删除这条评论？')) return;
+          _cmApi('/api/comments/' + c.id, { method: 'DELETE', headers: _cmHeaders() }).then(function () { _cmLoad(); });
+        });
+        head.appendChild(del);
+      }
+      var body = document.createElement('div'); body.className = 'comment-body'; body.textContent = c.content || '';
+      row.appendChild(head); row.appendChild(body); box.appendChild(row);
     });
   }
-  function _ntLoad(song) {
-    var sid = song.id || '';
-    _ntApi('/api/my/notes?song_id=' + encodeURIComponent(sid)).then(function (d) {
-      var ta = document.getElementById('noteInput');
-      if (ta) ta.value = (d && d.notes && d.notes[0] && d.notes[0].note) || '';
-    }).catch(function () {});
-    _ntApi('/api/my/tags?song_id=' + encodeURIComponent(sid)).then(function (d) {
-      _ntRenderTags((d && d.tags) || []);
-    }).catch(function () {});
+  function _cmLoad() {
+    var s = _commentSong; if (!s) return;
+    var box = document.getElementById('commentList');
+    if (box) { box.innerHTML = '<div class="comment-empty">加载中…</div>'; }
+    _cmApi('/api/songs/' + encodeURIComponent(s.id) + '/comments', { headers: _cmHeaders() })
+      .then(function (d) { if (_commentSong === s) _cmRender((d && d.comments) || []); })
+      .catch(function () { if (_commentSong === s && box) box.innerHTML = '<div class="comment-empty">加载失败</div>'; });
   }
-  function _ntSaveNote() {
-    var song = _noteTagSong; var ta = document.getElementById('noteInput');
-    if (!song || !ta) return;
-    _ntApi('/api/my/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ song_id: song.id, note: ta.value }) })
-      .then(function () { if (typeof window.showToast === 'function') window.showToast('笔记已保存'); })
-      .catch(function () { if (typeof window.showToast === 'function') window.showToast('保存失败'); });
+  function _cmSend() {
+    var s = _commentSong, inp = document.getElementById('commentInput'), nick = document.getElementById('commentNick');
+    if (!s || !inp) return;
+    var text = inp.value.trim(); if (!text) return;
+    var nickVal = nick ? nick.value.trim() : '';
+    try { if (nickVal) localStorage.setItem('music_nick', nickVal); } catch (e) {}
+    _cmApi('/api/songs/' + encodeURIComponent(s.id) + '/comments', { method: 'POST', headers: _cmHeaders(), body: JSON.stringify({ content: text, nickname: nickVal }) })
+      .then(function (d) {
+        if (d && d.success) { inp.value = ''; _cmLoad(); }
+        else _toast((d && d.error) || '发送失败');
+      }).catch(function () { _toast('发送失败'); });
   }
-  function _ntClearNote() {
-    var song = _noteTagSong; var ta = document.getElementById('noteInput');
-    if (!song) return;
-    _ntApi('/api/my/notes?song_id=' + encodeURIComponent(song.id), { method: 'DELETE' })
-      .then(function () { if (ta) ta.value = ''; if (typeof window.showToast === 'function') window.showToast('笔记已清除'); })
-      .catch(function () {});
-  }
-  function _ntAddTag() {
-    var song = _noteTagSong; var inp = document.getElementById('tagInput');
-    if (!song || !inp) return;
-    var tag = inp.value.trim();
-    if (!tag) return;
-    _ntApi('/api/my/tags', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ song_id: song.id, tag: tag }) })
-      .then(function (d) { inp.value = ''; _ntRenderTags((d && d.tags) || []); })
-      .catch(function () {});
-  }
-  function _ntDeleteTag(tag) {
-    var song = _noteTagSong;
-    if (!song) return;
-    _ntApi('/api/my/tags?song_id=' + encodeURIComponent(song.id) + '&tag=' + encodeURIComponent(tag), { method: 'DELETE' })
-      .then(function () { return _ntApi('/api/my/tags?song_id=' + encodeURIComponent(song.id)); })
-      .then(function (d) { _ntRenderTags((d && d.tags) || []); })
-      .catch(function () {});
-  }
-  function openNoteTag(song) {
-    var p = document.getElementById('noteTagPanel');
-    if (!p) return;
-    _noteTagSong = song;
-    var title = document.getElementById('noteTagTitle');
-    if (title) title.textContent = '笔记与标签 · ' + (song.title || '');
-    var ta = document.getElementById('noteInput');
-    if (ta) ta.value = '';
-    _ntRenderTags([]);
+  function openComments(song) {
+    var p = document.getElementById('commentPanel'); if (!p) return;
+    _commentSong = song;
+    var title = document.getElementById('commentTitle');
+    if (title) title.textContent = '评论 · ' + (song.title || '');
+    var nick = document.getElementById('commentNick'); if (nick) nick.value = _cmNick();
     p.hidden = false;
-    _ntLoad(song);
+    _cmLoad();
   }
-
-
-  // B-12 面板绑定（只绑一次）
-  (function bindNoteTag() {
-    var p = document.getElementById('noteTagPanel');
-    if (!p) return;
-    var close = document.getElementById('noteTagClose');
-    if (close) close.addEventListener('click', _ntClose);
-    var save = document.getElementById('noteSaveBtn');
-    if (save) save.addEventListener('click', _ntSaveNote);
-    var clear = document.getElementById('noteClearBtn');
-    if (clear) clear.addEventListener('click', _ntClearNote);
-    var add = document.getElementById('tagAddBtn');
-    if (add) add.addEventListener('click', _ntAddTag);
-    var inp = document.getElementById('tagInput');
-    if (inp) inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); _ntAddTag(); } });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !p.hidden) _ntClose(); });
+  (function bindComments() {
+    var p = document.getElementById('commentPanel'); if (!p) return;
+    var close = document.getElementById('commentClose'); if (close) close.addEventListener('click', _cmClose);
+    var send = document.getElementById('commentSend'); if (send) send.addEventListener('click', _cmSend);
+    var inp = document.getElementById('commentInput');
+    if (inp) inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); _cmSend(); } });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !p.hidden) _cmClose(); });
   })();
 
 
@@ -1399,7 +1389,7 @@
     buildSmart: buildSmart,
     setSmartRule: setSmartRule,
     getSmartRule: getSmartRule,
-    openNoteTag: openNoteTag,
+    openComments: openComments,
     exportData: exportData,
     importData: importData,
     refreshCacheInfo: refreshCacheInfo,

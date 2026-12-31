@@ -1503,34 +1503,40 @@ select::-ms-expand { display: none; }
 .smart-chip.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 @media (max-width: 767px) { .smart-chip { min-height: 44px; } }
 
-/* ===== B-12 笔记与标签面板 ===== */
-#noteTagPanel {
+/* ===== 评论区（替换原笔记与标签） ===== */
+#commentPanel {
   position: fixed; right: 16px; top: 80px; z-index: 960;
-  width: 320px; max-width: 92vw; max-height: 70vh; overflow-y: auto;
+  width: 360px; max-width: 92vw; max-height: 70vh;
+  display: flex; flex-direction: column;
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius-card); padding: 14px;
   box-shadow: 0 8px 30px rgba(0,0,0,0.35);
 }
-#noteTagPanel[hidden] { display: none; }
-#noteInput, #tagInput {
-  width: 100%; background: var(--input-bg); border: 1px solid var(--border);
-  border-radius: var(--radius-btn); color: var(--text);
-  font-size: var(--fs-13); padding: 8px; font-family: inherit;
+#commentPanel[hidden] { display: none; }
+.comment-list { flex: 1; overflow-y: auto; min-height: 80px; margin: 6px 0 10px 0; }
+.comment-item { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.comment-item:last-child { border-bottom: none; }
+.comment-head { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+.comment-nick { font-size: var(--fs-12); color: var(--accent); font-weight: 600; }
+.comment-time { font-size: var(--fs-12); color: var(--text-dim); flex: 1; }
+.comment-del { background: transparent; border: none; color: var(--text-dim); font-size: var(--fs-12); cursor: pointer; padding: 2px 6px; position: relative; }
+.comment-del::after { content: ''; position: absolute; inset: -10px; }
+.comment-del:hover { color: var(--danger, #ef4444); }
+.comment-body { font-size: var(--fs-13); color: var(--text); line-height: 1.5; word-break: break-word; }
+.comment-empty { text-align: center; color: var(--text-dim); font-size: var(--fs-13); padding: 18px 0; }
+.comment-compose { display: flex; gap: 6px; flex-wrap: wrap; }
+.comment-compose input {
+  flex: 1; min-width: 0; min-height: 36px;
+  background: var(--input-bg); border: 1px solid var(--border);
+  border-radius: var(--radius-btn); color: var(--text); font-size: var(--fs-13); padding: 6px 10px; font-family: inherit;
 }
-#noteInput { resize: vertical; min-height: 70px; }
-#tagInput { flex: 1; min-height: 36px; }
-.tag-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.tag-chip {
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 4px 8px; background: var(--input-bg);
-  border: 1px solid var(--border); border-radius: 999px;
-  font-size: var(--fs-12); color: var(--text);
+#commentNick { flex: 0 0 100%; }
+#commentSend { flex: 0 0 auto; min-height: 36px; }
+@media (max-width: 767px) {
+  #commentPanel { right: 4vw; left: 4vw; width: auto; top: 60px; max-height: 78vh; }
+  .comment-compose input { min-height: 44px; }
+  #commentSend { min-height: 44px; }
 }
-.tag-chip-x { background: transparent; border: none; color: var(--text-dim); cursor: pointer; padding: 0 2px; font-size: 14px; }
-.tag-chip-x:hover { color: var(--danger, #ef4444); }
-#noteTagPanel .sched-row { display: flex; gap: 6px; margin: 8px 0; }
-@media (max-width: 767px) { #noteTagPanel { right: 4vw; left: 4vw; width: auto; top: 60px; } #tagInput { min-height: 44px; } }
-
 /* ===== F6 数据同步 / B-11 缓存工具条 ===== */
 .dl-cache-size { flex: 1; font-size: var(--fs-12); color: var(--text-dim); align-self: center; white-space: nowrap; }
 
