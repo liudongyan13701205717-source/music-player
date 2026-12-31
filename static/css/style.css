@@ -814,6 +814,30 @@ img { display: block; }
   align-items: center;
   gap: 8px;
 }
+.pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.pop-head-title {
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--text);
+}
+.pop-close { width: 28px; height: 28px; }
+.pop-close .ic { width: 14px; height: 14px; }
+#btnSpeed { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+#btnSpeed .speed-val {
+  font-size: var(--fs-12);
+  line-height: 1;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--input-bg);
+  color: var(--text-dim);
+}
 .theme-row { justify-content: flex-start; margin-bottom: 12px; }
 .more-grid { justify-content: space-between; margin-bottom: 10px; }
 .accent-row { justify-content: flex-start; margin-bottom: 12px; }

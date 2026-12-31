@@ -97,6 +97,18 @@
   bindToggle('settingsBtn', 'settingsPop');
   bindToggle('moreBtn', 'playerMorePop');
 
+  // 弹层头部关闭按钮：与 Escape/点击外部一致地关闭对应弹层
+  function bindPopClose(btnId, popId) {
+    var c = document.getElementById(btnId);
+    if (c) c.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var p = document.getElementById(popId);
+      if (p) p.setAttribute('hidden', '');
+    });
+  }
+  bindPopClose('morePopClose', 'playerMorePop');
+  bindPopClose('settingsPopClose', 'settingsPop');
+
   // ===== F2 歌曲行内 ⋯ 菜单 =====
   // 桌面端：锚定在 ⋯ 按钮旁的弹层；移动端（<768px）：底部动作面板（.mobile 类切换）。
   // 菜单项按音源动态重建：B站（或无平台前缀）有 MP3+MP4，网易云/咪咕仅 MP3。
