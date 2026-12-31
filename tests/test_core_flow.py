@@ -105,8 +105,23 @@ def test_capabilities_default_allows_downloads(client):
 
 
 def test_capabilities_env_runtime(client, monkeypatch):
+    """v2.0.2 起打包版也开放下载（MP3 直下 m4a、MP4 走 durl 单文件流、安装包内置 ffmpeg）；
+    capabilities 额外告知是否有 ffmpeg 合并能力。"""
     monkeypatch.setenv("MUSIC_CLIENT_MODE", "1")
-    assert client.get("/api/capabilities").get_json()["downloads"] is False
+    d = client.get("/api/capabilities").get_json()
+    assert d["downloads"] is True
+    assert "ffmpeg" in d and isinstance(d["ffmpeg"], bool)
+
+
+def test_capabilities_reflects_ffmpeg_presence(client, monkeypatch):
+    import core.ffmpeg
+    monkeypatch.setattr(core.ffmpeg, "find_ffmpeg", lambda: None)
+    core.ffmpeg._CACHED["key"] = None
+    assert client.get("/api/capabilities").get_json()["ffmpeg"] is False
+    monkeypatch.setattr(core.ffmpeg, "find_ffmpeg", lambda: "/usr/bin/ffmpeg")
+    core.ffmpeg._CACHED["key"] = None
+    assert client.get("/api/capabilities").get_json()["ffmpeg"] is True
+    core.ffmpeg._CACHED["key"] = None
 
 
 # ===== 桌面客户端 =====
@@ -631,6 +646,10 @@ def test_mp4_prepare_records_download(client, monkeypatch):
             f.write(bytes(8192))
         return type("R", (), {"returncode": 0})()
     monkeypatch.setattr(subprocess, "run", fake_run)
+    # 走合并路径（并发计数在 fake_run 里采样）；无 ffmpeg 时会直接用 durl 单文件流
+    import core.ffmpeg as _cff
+    monkeypatch.setattr(_cff, "find_ffmpeg", lambda: "/fake/ffmpeg")
+    _cff._CACHED["key"] = None
 
     dev = "mp4recdev001"
     before = rd._PREPARE_ACTIVE

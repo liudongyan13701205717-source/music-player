@@ -428,6 +428,21 @@ def api_download_prepare():
                         v_tmp.close()
                         video_ok = True
                         log.info("MP4 Prepare: video downloaded: %d bytes", downloaded)
+                        # durl 是 B 站合成好的完整 mp4（音画合一）。没有 ffmpeg 时直接用它当成品，
+                        # 不再去下 dash 音频做合并（合并依赖 ffmpeg，缺失就报"找不到文件"）。
+                        import shutil as _sh0
+                        from core.ffmpeg import has_ffmpeg as _has_ff0
+                        if not _has_ff0():
+                            final_name0 = f"{task_id}.mp4"
+                            final_path0 = os.path.join(MP4_TMP_DIR, final_name0)
+                            _sh0.copyfile(v_tmp.name, final_path0)
+                            try: os.unlink(v_tmp.name)
+                            except Exception: pass
+                            _mp4_tasks[task_id]["status"] = "ready"
+                            _mp4_tasks[task_id]["path"] = final_path0
+                            _mp4_tasks[task_id]["is_audio"] = False
+                            log.info("MP4 Prepare: durl used directly (no ffmpeg needed): %s", final_name0)
+                            return
                 else:
                     log.info("MP4 Prepare: video %d, will use audio only", v_resp.status_code)
             if dash_audio_url:
@@ -459,10 +474,22 @@ def api_download_prepare():
             merged_path = os.path.join(MP4_TMP_DIR, final_name)
             cmd = []
             if v_tmp and a_tmp:
-                cmd = ["ffmpeg", "-y", "-i", v_tmp.name, "-i", a_tmp.name, "-c:v", "copy", "-c:a", "copy", "-map", "0:v:0", "-map", "1:a:0", "-movflags", "+faststart", merged_path]
+                from core.ffmpeg import find_ffmpeg as _find_ff
+                _ff = _find_ff() or "ffmpeg"
+                cmd = [_ff, "-y", "-i", v_tmp.name, "-i", a_tmp.name, "-c:v", "copy", "-c:a", "copy", "-map", "0:v:0", "-map", "1:a:0", "-movflags", "+faststart", merged_path]
             elif v_tmp:
-                cmd = ["ffmpeg", "-y", "-i", v_tmp.name, "-c:v", "copy", "-movflags", "+faststart", merged_path]
+                cmd = [_ff, "-y", "-i", v_tmp.name, "-c:v", "copy", "-movflags", "+faststart", merged_path]
             if cmd:
+                from core.ffmpeg import has_ffmpeg as _has_ff1
+                if not _has_ff1():
+                    _mp4_tasks[task_id]["status"] = "error"
+                    _mp4_tasks[task_id]["error"] = "该视频是分离音视频流，合并需要 ffmpeg；请下载 MP3 或换一个视频"
+                    for _f in (v_tmp, a_tmp):
+                        try:
+                            if _f: os.unlink(_f.name)
+                        except Exception:
+                            pass
+                    return
                 log.info("MP4 Prepare: running ffmpeg for %s...", song_id)
                 result = _sp.run(cmd, capture_output=True, timeout=180)
                 if result.returncode == 0 and os.path.exists(merged_path) and os.path.getsize(merged_path) > 1000:

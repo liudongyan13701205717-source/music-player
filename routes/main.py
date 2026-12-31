@@ -16,9 +16,18 @@ project_dir = paths.base_dir()
 
 @bp.route("/api/capabilities")
 def api_capabilities():
-    """客户端能力标志：打包版（MUSIC_CLIENT_MODE=1）不支持MP3/MP4下载（无ffmpeg/yt_dlp）"""
-    downloads = os.environ.get("MUSIC_CLIENT_MODE", "") != "1"
-    return jsonify({"downloads": downloads})
+    """客户端能力标志。
+
+    v2.0.2 起打包版也能下载：MP3 直下 m4a（不需要 ffmpeg），MP4 优先走 B 站
+    durl 单文件流（也不需要 ffmpeg）；安装包还内置了 ffmpeg（imageio-ffmpeg），
+    分离流的合并也能做。downloads 一律为 true；ffmpeg 字段告知前端是否有合并能力。
+    """
+    try:
+        from core.ffmpeg import has_ffmpeg
+        ff = has_ffmpeg()
+    except Exception:
+        ff = False
+    return jsonify({"downloads": True, "ffmpeg": ff})
 
 
 # ===== 首页 =====

@@ -369,3 +369,76 @@ def test_search_has_no_result_cache(client, monkeypatch):
     assert r1["results"][0]["id"] != r2["results"][0]["id"]
     assert "cached" not in r1 and "cached" not in r2
     assert not hasattr(rs, "_SEARCH_RESULT_CACHE")
+
+
+# ---------------------------------------------------------------------------
+# v2.0.2：ffmpeg 定位 + 打包版开放下载 + MP4 无 ffmpeg 走 durl
+# ---------------------------------------------------------------------------
+def test_ffmpeg_env_override(monkeypatch, tmp_path):
+    import core.ffmpeg as cf
+    fake = tmp_path / "ffmpeg.exe"
+    fake.write_bytes(b"MZ")
+    monkeypatch.setenv("MUSIC_FFMPEG_PATH", str(fake))
+    cf._CACHED["key"] = None
+    assert cf.find_ffmpeg() == str(fake)
+    monkeypatch.delenv("MUSIC_FFMPEG_PATH")
+    cf._CACHED["key"] = None
+
+
+def test_ffmpeg_none_when_absent(monkeypatch):
+    import core.ffmpeg as cf
+    monkeypatch.setattr(cf, "_bundled_candidates", lambda: [])
+    monkeypatch.setattr(cf.shutil, "which", lambda n: None)
+    monkeypatch.delenv("MUSIC_FFMPEG_PATH", raising=False)
+    monkeypatch.delenv("FFMPEG_BINARY", raising=False)
+    import sys
+    monkeypatch.setattr(sys, "modules", {k: v for k, v in sys.modules.items() if k != "imageio_ffmpeg"})
+    # imageio_ffmpeg 未安装 → ImportError → None
+    cf._CACHED["key"] = None
+    assert cf.has_ffmpeg() is False
+
+
+def test_mp4_durl_direct_without_ffmpeg(client, monkeypatch, tmp_path):
+    """无 ffmpeg + durl 可下 → 直接用 durl 当成品（不调 ffmpeg，不报"找不到文件"）。"""
+    import routes.downloads as rd
+    import sources.bilibili as bili
+    import subprocess, time, threading
+    import core.ffmpeg as cf
+    monkeypatch.setattr(rd, "MP4_TMP_DIR", str(tmp_path), raising=False)
+    monkeypatch.setattr(cf, "find_ffmpeg", lambda: None)
+    cf._CACHED["key"] = None
+
+    class _Resp:
+        status_code = 200
+        headers = {"Content-Length": "16384"}
+        def iter_content(self, n):
+            for _ in range(4):
+                yield bytes(4096)
+
+    class _Sess:
+        headers = {}
+        def get(self, url, **kw):
+            return _Resp()
+
+    monkeypatch.setattr(bili, "get_bilibili_video", lambda sid, want_both=False: {
+        "durl_video": "http://cdn/video", "dash_audio": "http://cdn/audio"})
+    monkeypatch.setattr(bili, "_make_session", lambda: _Sess())
+    called = []
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: called.append(1))
+
+    dev = "mp4durl001"
+    r = client.post("/api/download/prepare?platform=bilibili&song_id=bilibili_MP4D&title=歌D", headers={"X-Device-Id": dev})
+    tid = r.get_json()["task_id"]
+    for _ in range(100):
+        st = client.get("/api/download/status?task_id=" + tid, headers={"X-Device-Id": dev}).get_json().get("status")
+        if st in ("ready", "error"):
+            break
+        time.sleep(0.05)
+    assert st == "ready", st
+    assert called == [], "无 ffmpeg 时不应调用 ffmpeg"
+    f = client.get("/api/download/file?task_id=" + tid, headers={"X-Device-Id": dev})
+    assert f.status_code == 200 and f.headers.get("Content-Type", "").startswith("video/")
+    # send_file 是流式响应：从磁盘上的成品文件核对大小
+    import glob as _glob
+    files = _glob.glob(os.path.join(str(tmp_path), tid + "*.mp4"))
+    assert files and os.path.getsize(files[0]) == 16384, files
