@@ -140,6 +140,23 @@ def init_db():
         value TEXT NOT NULL,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )""")
+    # === B-12 歌曲笔记与标签（设备ID分桶；device_id 存 _get_user_id_from_request 的桶值，
+    #     与 favorites/play_stats 的 user_id 同源，仅列名随 download_records 惯例叫 device_id） ===
+    c.execute("""CREATE TABLE IF NOT EXISTS song_notes (
+        device_id TEXT DEFAULT 'default',
+        song_id TEXT,
+        note TEXT,
+        updated_at TEXT,
+        PRIMARY KEY(device_id, song_id)
+    )""")
+    c.execute("""CREATE TABLE IF NOT EXISTS song_tags (
+        device_id TEXT DEFAULT 'default',
+        song_id TEXT,
+        tag TEXT,
+        PRIMARY KEY(device_id, song_id, tag)
+    )""")
+    # 主键已覆盖 (device_id, song_id) 查询；此索引服务跨歌的标签聚合（GROUP BY tag）
+    c.execute("CREATE INDEX IF NOT EXISTS idx_song_tags_device_tag ON song_tags(device_id, tag)")
     conn.commit()
     conn.close()
 
@@ -619,5 +636,104 @@ def clear_download_records(device_id):
         cur = conn.execute("DELETE FROM download_records WHERE device_id=?", (str(device_id or "default"),))
         conn.commit()
         return cur.rowcount
+    finally:
+        conn.close()
+
+
+# ===== B-12 歌曲笔记与标签 CRUD（设备ID分桶） =====
+
+def upsert_note(device_id, song_id, note):
+    """写入/覆盖某设备某歌的笔记，返回 note dict。
+    updated_at 用本地时间毫秒（与 play_stats.played_at 一致，CURRENT_TIMESTAMP 是 UTC 会差时区）"""
+    uid = str(device_id or "default")
+    updated = datetime.datetime.now().isoformat(sep=" ", timespec="milliseconds")
+    conn = get_db()
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO song_notes (device_id, song_id, note, updated_at) VALUES (?,?,?,?)",
+            (uid, song_id, note, updated))
+        conn.commit()
+        return {"device_id": uid, "song_id": song_id, "note": note, "updated_at": updated}
+    finally:
+        conn.close()
+
+
+def get_notes(device_id, song_id=None):
+    """某设备的笔记列表（新→旧）；song_id 给定时只返回该歌（0 或 1 条）"""
+    conn = get_db()
+    try:
+        uid = str(device_id or "default")
+        if song_id:
+            rows = conn.execute(
+                "SELECT device_id, song_id, note, updated_at FROM song_notes "
+                "WHERE device_id=? AND song_id=?", (uid, str(song_id))).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT device_id, song_id, note, updated_at FROM song_notes "
+                "WHERE device_id=? ORDER BY updated_at DESC", (uid,)).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def delete_note(device_id, song_id):
+    """删除某设备某歌的笔记；不存在返回 False（端点仍回 success）"""
+    conn = get_db()
+    try:
+        cur = conn.execute("DELETE FROM song_notes WHERE device_id=? AND song_id=?",
+                           (str(device_id or "default"), str(song_id)))
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+def add_tag(device_id, song_id, tag):
+    """给某设备某歌添加标签（须已规范化），重复幂等；返回该歌当前标签列表（按添加顺序）"""
+    conn = get_db()
+    try:
+        uid = str(device_id or "default")
+        conn.execute("INSERT OR IGNORE INTO song_tags (device_id, song_id, tag) VALUES (?,?,?)",
+                     (uid, str(song_id), tag))
+        conn.commit()
+        rows = conn.execute(
+            "SELECT tag FROM song_tags WHERE device_id=? AND song_id=? ORDER BY rowid",
+            (uid, str(song_id))).fetchall()
+        return [r["tag"] for r in rows]
+    finally:
+        conn.close()
+
+
+def remove_tag(device_id, song_id, tag):
+    """移除某设备某歌的一个标签；不存在返回 False（端点仍回 success）"""
+    conn = get_db()
+    try:
+        cur = conn.execute("DELETE FROM song_tags WHERE device_id=? AND song_id=? AND tag=?",
+                           (str(device_id or "default"), str(song_id), tag))
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+def list_tags(device_id, song_id=None):
+    """song_id 给定：该歌标签字符串列表（按添加顺序）；
+    否则全设备聚合 [{tag, count, song_ids}]，count 降序、tag 升序（供标签筛选 chips）"""
+    conn = get_db()
+    try:
+        if song_id:
+            rows = conn.execute(
+                "SELECT tag FROM song_tags WHERE device_id=? AND song_id=? ORDER BY rowid",
+                (str(device_id or "default"), str(song_id))).fetchall()
+            return [r["tag"] for r in rows]
+        rows = conn.execute(
+            "SELECT tag, song_id FROM song_tags WHERE device_id=?",
+            (str(device_id or "default"),)).fetchall()
+        agg = {}
+        for r in rows:
+            entry = agg.setdefault(r["tag"], {"tag": r["tag"], "count": 0, "song_ids": []})
+            entry["count"] += 1
+            entry["song_ids"].append(r["song_id"])
+        return sorted(agg.values(), key=lambda e: (-e["count"], e["tag"]))
     finally:
         conn.close()
