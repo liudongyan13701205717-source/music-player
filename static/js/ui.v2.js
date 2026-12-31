@@ -228,6 +228,13 @@
     if (el) el.addEventListener('click', flipPanel);
   });
 
+  // F10 可视化样式：点击可视化画布按 bars → wave → ring → particle 循环
+  // （模式状态与 localStorage 持久化收在 app.v8.js 的 window.musicViz，UI 只调它）
+  var vizCanvasEl = document.getElementById('vizCanvas');
+  if (vizCanvasEl) vizCanvasEl.addEventListener('click', function () {
+    if (window.musicViz && typeof window.musicViz.cycleVizMode === 'function') window.musicViz.cycleVizMode();
+  });
+
   // ===== F1 播放队列面板 =====
   // 直接渲染 window.state.queue（additive：只读展示 + 行内增删排序，不改播放逻辑）。
   // data-idx = state.queue 里的真实下标；currentIndex 对应项标 .current。

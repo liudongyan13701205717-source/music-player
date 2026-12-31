@@ -332,6 +332,72 @@ async function testGainAndViz() {
        '增益：GainNode 实际放大倍数 1.5 → 2.0 → 1.0（声音真的被放大）', [s.gain150, s.gain200, s.gain100]);
 }
 
+// =====================================================================
+// 4b. F10 可视化样式：bars/wave/ring/particle 循环 + localStorage 持久化
+//     复用 b6-gain 的 AUDIO_STUB + 真实 AudioContext；无 AudioContext 时 SKIP。
+//     说明：cdp.js 每次调用都是全新 profile（localStorage 不跨页面），
+//     所以「损坏值回落」在同一页面会话内断言（getVizMode 每次经存储读取）。
+// =====================================================================
+async function testViz2() {
+  group('viz2 可视化样式');
+  const r = await runAsync('viz2', `(async () => {
+    const out = { ac: typeof AudioContext };
+    if (typeof AudioContext === 'undefined') return out;
+    const a = document.getElementById('audio');
+    const canvas = document.getElementById('vizCanvas');
+    const panel = document.getElementById('vizPanel');
+    out.hasMusicViz = !!window.musicViz && typeof window.musicViz.setVizMode === 'function' && typeof window.musicViz.getVizMode === 'function';
+    out.switcherInVizLayer = !!(panel && canvas && panel.contains(canvas));
+    out.ariaLabel = canvas.getAttribute('aria-label') || '';
+    out.cursor = getComputedStyle(canvas).cursor;
+    // 预置损坏值 → 读取必须不抛错且回落 bars（等价于 reload 后启动读取）
+    try { localStorage.setItem('music_viz_mode', '{oops'); out.corruptOk = true; } catch (e) { out.corruptOk = false; out.corruptErr = String(e); }
+    out.corruptMode = window.musicViz.getVizMode();
+    // 触发可视化初始化 + 翻到可视化层，让 canvas 真正显示
+    a.src = 'blob:test'; a.play();
+    if (typeof window.switchPlayerPanel === 'function') window.switchPlayerPanel(1);
+    // 计帧 spy：拦截后续 rAF 调度，统计 300ms 内真实重绘次数
+    let frames = 0;
+    const origRAF = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (fn) => origRAF((t) => { frames++; return fn(t); });
+    await new Promise(r2 => setTimeout(r2, 300));
+    out.frames = frames;
+    out.canvasSize = [canvas.width, canvas.height];
+    // 连续点击 4 次：bars → wave → ring → particle → bars（回到初值）
+    const seq = [];
+    for (let i = 0; i < 4; i++) { canvas.click(); seq.push(window.musicViz.getVizMode()); }
+    out.clickSeq = seq;
+    out.lsAfterClicks = localStorage.getItem('music_viz_mode');
+    // 三种新样式：getVizMode / localStorage / data-viz-mode 三处同步
+    const res = {};
+    for (const m of ['wave', 'ring', 'particle']) {
+      window.musicViz.setVizMode(m);
+      res[m] = [window.musicViz.getVizMode(), localStorage.getItem('music_viz_mode'), canvas.getAttribute('data-viz-mode')];
+    }
+    out.modes = res;
+    // 非法模式回落 bars 并写回存储
+    window.musicViz.setVizMode('nope');
+    out.invalidMode = [window.musicViz.getVizMode(), localStorage.getItem('music_viz_mode')];
+    return out;
+  })()`, AUDIO_STUB);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  if (s.ac === 'undefined') { console.log('  SKIP  本机无 AudioContext'); return; }
+  want(s.hasMusicViz === true, 'musicViz API 已暴露（setVizMode/getVizMode）', s.hasMusicViz);
+  want(s.switcherInVizLayer === true, '样式切换器（#vizCanvas 点击循环）在 viz 层内', s.switcherInVizLayer);
+  want(s.ariaLabel.length > 0 && s.cursor === 'pointer', '#vizCanvas 有 aria-label 且 cursor 为 pointer', { aria: s.ariaLabel, cursor: s.cursor });
+  want(s.corruptOk === true && s.corruptMode === 'bars', "损坏 music_viz_mode='{oops' → 回落 bars 且不抛错", { ok: s.corruptOk, mode: s.corruptMode });
+  want(s.frames >= 2, 'rAF 循环持续重绘（300ms 内 ≥2 帧）', s.frames);
+  want(s.canvasSize[0] > 0 && s.canvasSize[1] > 0, 'canvas width/height > 0（viz 层激活后真实绘制）', s.canvasSize);
+  want(s.clickSeq.length === 4 && new Set(s.clickSeq).size === 4 && s.clickSeq[3] === 'bars' && s.clickSeq[0] !== s.clickSeq[1],
+       '点击 #vizCanvas 4 次：四样式循环且回到初值', s.clickSeq);
+  want(s.lsAfterClicks === s.clickSeq[3], '点击切换后 localStorage music_viz_mode 同步更新', s.lsAfterClicks);
+  const m = s.modes || {};
+  want(['wave', 'ring', 'particle'].every(k => m[k] && m[k][0] === k && m[k][1] === k && m[k][2] === k),
+       "setVizMode('wave'/'ring'/'particle')：getVizMode + localStorage + data-viz-mode 同步", m);
+  want(s.invalidMode[0] === 'bars' && s.invalidMode[1] === 'bars', "setVizMode('nope') → 回落 bars 并写回存储", s.invalidMode);
+}
+
 async function testFade() {
   group('b6-fade 淡入淡出');
   const r = await runAsync('b6fade', `(async () => {
@@ -1554,7 +1620,7 @@ async function testMobile() {
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
-                'b6-media': testMediaKeys, 'b6-ab': testABLoop, 'b6-gain': testGainAndViz, 'b6-fade': testFade,
+                'b6-media': testMediaKeys, 'b6-ab': testABLoop, 'b6-gain': testGainAndViz, 'b6-fade': testFade, viz2: testViz2,
                 downloads: testDownloadRecords, 'dl-quality': testDownloadQuality, 'b6-stress': testFadeStress,
                 'src-badge': testSourceBadge, 'src-fallback': testFallbackNotice, 'src-toggle': testSourceToggles,
                 'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,

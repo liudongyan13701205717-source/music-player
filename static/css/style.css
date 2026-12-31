@@ -743,6 +743,7 @@ img { display: block; }
   display: block;
   border-radius: var(--radius-btn);
   background: var(--input-bg);
+  cursor: pointer; /* F10: 点击画布循环切换可视化样式 */
 }
 
 /* ============ 通用小按钮（弹层内文字按钮） ============ */

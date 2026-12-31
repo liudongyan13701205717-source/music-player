@@ -2057,6 +2057,31 @@ window.__APP_VERSION = "20260606-commercial-polish";
   var audioGainNode = null;
   var vizInitialized = false;
   var vizAnimId = null;
+  var vizParticles = [];
+
+  // F10: viz mode state + persistence (bars | wave | ring | particle)
+  var VIZ_MODES = ['bars', 'wave', 'ring', 'particle'];
+  function getVizMode() {
+    var m = null;
+    try { m = localStorage.getItem('music_viz_mode'); } catch (e) {}
+    return (m && VIZ_MODES.indexOf(m) >= 0) ? m : 'bars';
+  }
+  function setVizMode(mode) {
+    var next = (mode && VIZ_MODES.indexOf(mode) >= 0) ? mode : 'bars';
+    try { localStorage.setItem('music_viz_mode', next); } catch (e) {}
+    var c = document.getElementById('vizCanvas');
+    if (c) c.setAttribute('data-viz-mode', next);
+    return next;
+  }
+  function cycleVizMode() {
+    var idx = VIZ_MODES.indexOf(getVizMode());
+    return setVizMode(VIZ_MODES[(idx + 1) % VIZ_MODES.length]);
+  }
+  window.musicViz = { setVizMode: setVizMode, getVizMode: getVizMode, cycleVizMode: cycleVizMode };
+  (function initVizModeAttr() {
+    var c = document.getElementById('vizCanvas');
+    if (c) c.setAttribute('data-viz-mode', getVizMode());
+  })();
 
   function getAudioGraph() {
     if (audioCtx) return { ctx: audioCtx, gain: audioGainNode, analyser: analyser };
@@ -2105,15 +2130,65 @@ window.__APP_VERSION = "20260606-commercial-polish";
     analyser.getByteFrequencyData(d);
     ctx.fillStyle = 'rgba(10,10,26,0.95)';
     ctx.fillRect(0, 0, W, H);
-    var n = 48, bw = (W/n)*0.8, g = (W/n)*0.2, x = 0;
-    for (var i = 0; i < n; i++) {
-      var v = d[Math.floor(i*N/n)]/255, bh = v*H*0.8;
-      var gr = ctx.createLinearGradient(0, H, 0, H-bh);
-      gr.addColorStop(0, 'hsl('+(i/n*240+200)+',90%,45%)');
-      gr.addColorStop(1, 'hsl('+(i/n*240+200)+',100%,70%)');
-      ctx.fillStyle = gr;
-      ctx.fillRect(x+g/2, H-bh, bw, bh);
-      x += bw+g;
+    var mode = getVizMode();
+    if (mode === 'wave') {
+      var wt = new Uint8Array(analyser.fftSize);
+      analyser.getByteTimeDomainData(wt);
+      ctx.beginPath();
+      ctx.strokeStyle = 'hsl(210,90%,60%)';
+      ctx.lineWidth = 2;
+      var wn = wt.length, wstep = W / (wn - 1);
+      for (var wi = 0; wi < wn; wi++) {
+        var wy = H / 2 + ((wt[wi] - 128) / 128) * (H / 2 - 2);
+        if (wi === 0) ctx.moveTo(0, wy); else ctx.lineTo(wi * wstep, wy);
+      }
+      ctx.stroke();
+    } else if (mode === 'ring') {
+      var cx = W / 2, cy = H / 2, base = Math.min(W, H) * 0.18, nR = 48;
+      ctx.beginPath();
+      ctx.strokeStyle = 'hsla(210,80%,55%,0.35)';
+      ctx.lineWidth = 1;
+      ctx.arc(cx, cy, base, 0, Math.PI * 2);
+      ctx.stroke();
+      for (var ri = 0; ri < nR; ri++) {
+        var rv = d[Math.floor(ri * N / nR)] / 255;
+        var ang = (ri / nR) * Math.PI * 2 - Math.PI / 2;
+        var len = rv * (Math.min(W, H) / 2 - base - 2);
+        ctx.beginPath();
+        ctx.strokeStyle = 'hsl(' + (ri / nR * 240 + 200) + ',90%,60%)';
+        ctx.lineWidth = 2;
+        ctx.moveTo(cx + Math.cos(ang) * base, cy + Math.sin(ang) * base);
+        ctx.lineTo(cx + Math.cos(ang) * (base + len), cy + Math.sin(ang) * (base + len));
+        ctx.stroke();
+      }
+    } else if (mode === 'particle') {
+      var nP = 24;
+      for (var pi = 0; pi < nP; pi++) {
+        var pv = d[Math.floor(pi * N / nP)] / 255;
+        if (pv > 0.55 && vizParticles.length < 120) {
+          vizParticles.push({ x: (pi + 0.5) / nP * W, y: H, vx: (Math.random() - 0.5) * 40, vy: -(50 + pv * 170), life: 1, hue: Math.floor(pi / nP * 240 + 200) });
+        }
+      }
+      for (var pj = vizParticles.length - 1; pj >= 0; pj--) {
+        var pp = vizParticles[pj];
+        pp.x += pp.vx / 60; pp.y += pp.vy / 60; pp.vy += 1.5; pp.life -= 0.02;
+        if (pp.life <= 0 || pp.y < -4 || pp.y > H) { vizParticles.splice(pj, 1); continue; }
+        ctx.beginPath();
+        ctx.arc(pp.x, pp.y, 1.5 + pp.life * 2, 0, Math.PI * 2);
+        ctx.fillStyle = 'hsla(' + pp.hue + ',90%,62%,' + pp.life.toFixed(3) + ')';
+        ctx.fill();
+      }
+    } else {
+      var n = 48, bw = (W/n)*0.8, g = (W/n)*0.2, x = 0;
+      for (var i = 0; i < n; i++) {
+        var v = d[Math.floor(i*N/n)]/255, bh = v*H*0.8;
+        var gr = ctx.createLinearGradient(0, H, 0, H-bh);
+        gr.addColorStop(0, 'hsl('+(i/n*240+200)+',90%,45%)');
+        gr.addColorStop(1, 'hsl('+(i/n*240+200)+',100%,70%)');
+        ctx.fillStyle = gr;
+        ctx.fillRect(x+g/2, H-bh, bw, bh);
+        x += bw+g;
+      }
     }
     vizAnimId = requestAnimationFrame(drawViz);
   }
