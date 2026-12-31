@@ -19,11 +19,11 @@ REMOTE = "/opt/music-player"
 # 需要同步的文件（相对仓库根）
 FILES = [
     "app.py",
-    "core/database.py", "core/helpers.py", "core/tags.py", "core/lyricmatch.py", "core/aggregator.py", "core/paths.py",
+    "core/database.py", "core/helpers.py", "core/tags.py", "core/lyricmatch.py", "core/aggregator.py", "core/paths.py", "core/ffmpeg.py",
     "routes/__init__.py", "routes/common.py", "routes/main.py", "routes/search.py", "routes/player.py",
     "routes/favorites.py", "routes/downloads.py", "routes/playlists.py", "routes/lyrics.py", "routes/my.py",
-    "routes/sources.py", "routes/sync.py", "routes/comments.py", "routes/version.py",
-    "sources/__init__.py", "sources/base.py", "sources/bilibili.py", "sources/netease.py", "sources/migu.py",
+    "routes/sources.py", "routes/sync.py", "routes/comments.py", "routes/version.py", "routes/transcribe.py",
+    "sources/__init__.py", "sources/base.py", "sources/bilibili.py", "sources/netease.py", "sources/migu.py", "sources/lyrics_extra.py",
     "web/templates/index.html", "web/templates/download.html",
     "static/js/app.v8.js", "static/js/ui.v2.js", "static/css/style.css", "static/sw.js",
 ]
