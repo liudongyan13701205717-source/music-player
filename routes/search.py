@@ -140,21 +140,81 @@ def api_related_songs():
 # ===== 每日热歌推荐 =====
 @bp.route("/api/daily-recommend")
 def api_daily_recommend():
-    """每日推荐：登录用户基于播放历史+收藏；匿名返回空列表"""
+    """每日推荐：基于播放历史+收藏，**绝不推荐听过的歌**，给的是同类型（同歌手/同关键词）的新歌。
+
+    本地池（play_stats 里其他人播过的）不够时，用常听歌手名去三源搜索补齐，
+    同样排除听过的 + 收藏的 —— 这是用户"别推听过的，要同类型"的正解。
+    """
     rate_err = _check_rate_limit()
     if rate_err: return rate_err
     user_id = _get_user_id_from_request()
     limit = min(request.args.get("limit", 20, type=int), 50)
-    from core.database import get_daily_recommendations
+    from core.database import get_daily_recommendations, get_db
     songs = []
     if user_id:
         songs = get_daily_recommendations(user_id, limit)
+        # 二次保险：本地结果里若混进听过的（schema 变更/旧数据），这里兜底剔除
+        try:
+            conn = get_db()
+            heard = {r[0] for r in conn.execute("SELECT DISTINCT song_id FROM play_stats WHERE user_id=?", (user_id,)).fetchall()}
+            conn.close()
+            songs = [s for s in songs if s.get("id") not in heard]
+        except Exception:
+            pass
+        # 搜索扩展：不够 limit 时，用常听歌手去三源搜新歌
+        if len(songs) < limit:
+            try:
+                songs = _extend_recommend_via_search(songs, user_id, limit)
+            except Exception:
+                pass
     # 并发补充所有空封面的B站封面（不限数量）
     try:
         enrich_covers(songs, max_workers=8)
     except Exception:
         pass
     return jsonify({"songs": songs})
+
+
+def _extend_recommend_via_search(songs, user_id, limit):
+    """用常听歌手名搜索三源，补"同类型但没听过"的歌。"""
+    from core.aggregator import search_all
+    from core.database import get_db, get_favorites
+    conn = get_db()
+    try:
+        top_artists = [r[0] for r in conn.execute(
+            "SELECT artist FROM play_stats WHERE user_id=? AND artist!='' GROUP BY artist ORDER BY COUNT(*) DESC LIMIT 4",
+            (user_id,)).fetchall()]
+        heard = {r[0] for r in conn.execute("SELECT DISTINCT song_id FROM play_stats WHERE user_id=?", (user_id,)).fetchall()}
+    finally:
+        conn.close()
+    try:
+        fav_ids = {f["id"] for f in get_favorites(user_id)}
+    except Exception:
+        fav_ids = set()
+    seen = {s.get("id") for s in songs}
+    for artist in top_artists:
+        if len(songs) >= limit:
+            break
+        try:
+            res = search_all(artist, limit=12) or {}
+        except Exception:
+            continue
+        for r in res.get("results", []):
+            sid = r.get("id")
+            if not sid or sid in seen or sid in heard or sid in fav_ids:
+                continue
+            # 只要这位歌手的歌（搜索结果可能混进别的）
+            if artist.split("/")[0].strip() and artist.split("/")[0].strip() not in (r.get("artist") or ""):
+                continue
+            seen.add(sid)
+            songs.append({
+                "id": sid, "title": r.get("title", ""), "artist": r.get("artist", ""),
+                "cover_url": r.get("cover_url", ""), "platform": r.get("platform", ""),
+                "duration": r.get("duration"), "reason": "同歌手新歌",
+            })
+            if len(songs) >= limit:
+                break
+    return songs
 
 
 # ===== 我的音乐（个人最常播放 + 最近播放，替代全站排行） =====

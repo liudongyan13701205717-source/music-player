@@ -260,3 +260,45 @@ def test_clear_each_domain(client):
 def test_clear_unknown_target(client):
     r = client.post("/api/v1/clear", json={"what": "everything!!"}, headers=_h(DEV_A))
     assert r.status_code == 400
+
+
+# ---------------------------------------------------------------------------
+# T-I 每日推荐：绝不推荐听过的 / 收藏的；不够时用同歌手搜索补新歌
+# ---------------------------------------------------------------------------
+def test_recommend_never_suggests_heard_songs(client, monkeypatch):
+    from core.database import record_play
+    uid = "devRec-0001"
+    # 用户听过 夜曲、晴天（周杰伦）；另一个人播过 周杰伦 的稻香、七里香 → 本地池能推这两首
+    record_play("bilibili_BVrec1", "夜曲", "周杰伦", user_id=uid)
+    record_play("bilibili_BVrec2", "晴天", "周杰伦", user_id=uid)
+    record_play("bilibili_BVrec3", "稻香", "周杰伦", user_id="other-dev-1")
+    record_play("bilibili_BVrec4", "七里香", "周杰伦", user_id="other-dev-2")
+    # 搜索扩展关闭（monkeypatch 为不返回）→ 只测本地池
+    import routes.search as rs
+    monkeypatch.setattr(rs, "_extend_recommend_via_search", lambda songs, u, l: songs)
+    r = client.get("/api/daily-recommend?limit=10", headers={"X-Device-Id": uid})
+    assert r.status_code == 200
+    ids = [s["id"] for s in r.get_json()["songs"]]
+    assert "bilibili_BVrec1" not in ids and "bilibili_BVrec2" not in ids, "听过的歌不能出现在推荐里"
+    assert "bilibili_BVrec3" in ids and "bilibili_BVrec4" in ids
+
+
+def test_recommend_extends_via_search_excluding_heard(client, monkeypatch):
+    from core.database import record_play, add_favorite
+    uid = "devRec-0002"
+    record_play("bilibili_BVrecA", "夜曲", "周杰伦", user_id=uid)
+    add_favorite({"id": "bilibili_BVrecF", "title": "收藏的歌", "artist": "周杰伦"}, uid)
+    import routes.search as rs
+    fake_results = [
+        {"id": "bilibili_BVnew1", "title": "新歌1", "artist": "周杰伦", "platform": "bilibili"},
+        {"id": "bilibili_BVrecA", "title": "夜曲", "artist": "周杰伦", "platform": "bilibili"},   # 听过
+        {"id": "bilibili_BVrecF", "title": "收藏的歌", "artist": "周杰伦", "platform": "bilibili"},  # 收藏的
+        {"id": "netease_99", "title": "别人的歌", "artist": "路人甲", "platform": "netease"},      # 不是这位歌手
+    ]
+    monkeypatch.setattr(rs, "_extend_recommend_via_search", rs._extend_recommend_via_search)
+    import core.aggregator as agg
+    monkeypatch.setattr(agg, "search_all", lambda q, limit=20: {"results": fake_results, "total": len(fake_results)})
+    r = client.get("/api/daily-recommend?limit=10", headers={"X-Device-Id": uid})
+    ids = [s["id"] for s in r.get_json()["songs"]]
+    assert "bilibili_BVnew1" in ids
+    assert "bilibili_BVrecA" not in ids and "bilibili_BVrecF" not in ids and "netease_99" not in ids
