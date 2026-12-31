@@ -2375,14 +2375,25 @@ async function testAboutUpdate() {
     out.status = document.getElementById('updateStatus').textContent;
     out.link = (document.querySelector('#updateStatus a') || {}).href || '';
     out.calls = window.__vu;
+    out.groups = [...document.querySelectorAll('#settingsPop details.settings-group summary')].map(x => ({ t: x.textContent.trim(), open: x.parentElement.open }));
+    out.resetBtn = !!document.getElementById('resetAllBtn');
+    const cb = document.getElementById('checkUpdateBtn');
+    const icR = cb.querySelector('svg').getBoundingClientRect(), txR = cb.querySelector('span').getBoundingClientRect();
+    out.btn = { aligned: Math.abs((icR.top + icR.height/2) - (txR.top + txR.height/2)) < 2, h: Math.round(cb.getBoundingClientRect().height) };
     return out;
   })()`, initJs + DEV_INIT);
   if (!healthy(r) || !r.result) return;
   const s = r.result;
-  want(s.section === true && s.btn === true, '设置弹层有「关于」区与「检查更新」按钮', s);
+  want(s.section === true && !!s.btn && s.btn.h > 0, '设置弹层有「关于」区与「检查更新」按钮', s.section);
   want(/v2\.0\.0/.test(s.versionLabel), '关于区显示当前版本号', s.versionLabel);
   want(/v2\.1\.0/.test(s.status) && /github\.com/.test(s.link), '检查更新：有新版时显示版本与下载链接', { status: s.status, link: s.link });
   want(s.calls >= 1, '检查更新调用了 /api/version/latest', s.calls);
+
+  // v2.0.2 设置瘦身
+  want(s.groups && s.groups.length === 3 && s.groups[0].t === '常用' && s.groups[0].open === true, '设置分三组，仅「常用」默认展开', s.groups);
+  want(s.groups && s.groups[1].open === false && s.groups[2].open === false, '「播放」「数据与关于」默认折叠', s.groups);
+  want(s.resetBtn === true, '有「重置本机全部数据」按钮', s.resetBtn);
+  want(s.btn && s.btn.aligned === true && s.btn.h >= 34, '检查更新按钮图标与文字对齐、高度正常', s.btn);
 }
 
 // =====================================================================

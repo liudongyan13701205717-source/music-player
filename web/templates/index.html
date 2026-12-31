@@ -46,6 +46,8 @@
     <symbol id="i-sun" viewBox="0 0 24 24"><path d="M6.76 4.84l-1.8-1.79-1.41 1.41 1.79 1.79 1.42-1.41zM4 10.5H1v2h3v-2zm9-9.95h-2V3.5h2V.55zm7.45 3.91l-1.41-1.41-1.79 1.79 1.41 1.41 1.79-1.79zm-3.21 13.7l1.79 1.8 1.41-1.41-1.8-1.79-1.4 1.4zM20 10.5v2h3v-2h-3zm-8-5c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6zm-1 16.95h2V19.5h-2v2.95zm-7.45-3.91l1.41 1.41 1.79-1.8-1.41-1.41-1.79 1.8z"/></symbol>
     <symbol id="i-monitor" viewBox="0 0 24 24"><path d="M21 2H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2h-2v-2h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H3V4h18v12z"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
     <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></symbol>
     <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></symbol>
@@ -244,7 +246,10 @@
       <span class="pop-head-title">设置</span>
       <button class="icon-btn pop-close" id="settingsPopClose" aria-label="关闭设置" title="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
     </div>
-    <div class="pop-label">主题</div>
+<details class="settings-group" open>
+  <summary class="settings-group-title">常用<svg class="ic chev"><use href="#i-chevron-down"/></svg></summary>
+  <div class="settings-group-body">
+<div class="pop-label">主题</div>
     <div class="pop-row theme-row">
       <button class="icon-btn" id="themeBtnDark" aria-label="深色主题" title="深色" onclick="setThemeMode('dark')"><svg class="ic"><use href="#i-moon"/></svg></button>
       <button class="icon-btn" id="themeBtnLight" aria-label="浅色主题" title="浅色" onclick="setThemeMode('light')"><svg class="ic"><use href="#i-sun"/></svg></button>
@@ -262,7 +267,12 @@
     <!-- 多音源开关（至少保留一个启用的音源） -->
     <div id="sourceToggles" class="source-toggles"></div>
     <!-- B-7 定时播放：定时开始（到点自动播放推荐/歌单第一首） -->
-    <div class="sched-section">
+  </div>
+</details>
+<details class="settings-group">
+  <summary class="settings-group-title">播放<svg class="ic chev"><use href="#i-chevron-down"/></svg></summary>
+  <div class="settings-group-body">
+<div class="sched-section">
       <div class="pop-label">可视化</div>
       <div class="sched-row">
         <select id="vizModeSelect" aria-label="音乐可视化样式">
@@ -297,7 +307,12 @@
       <div class="sched-note">※ 页面在后台/锁屏时浏览器可能暂停计时，桌面端建议保持窗口打开</div>
     </div>
     <!-- B-10 分享与导出：收藏 / 歌单 → 文本、分享图、系统分享 -->
-    <div class="share-section" id="shareSection">
+  </div>
+</details>
+<details class="settings-group">
+  <summary class="settings-group-title">数据与关于<svg class="ic chev"><use href="#i-chevron-down"/></svg></summary>
+  <div class="settings-group-body">
+<div class="share-section" id="shareSection">
       <div class="pop-label">导出</div>
       <div class="sched-row">
         <select id="shareSource" aria-label="选择要导出的收藏或歌单"><option value="favorites">我的收藏</option></select>
@@ -316,15 +331,6 @@
       <div class="sched-note">导出文件包含收藏、歌单、播放记录；导入时同名的歌单会合并，已有的歌曲自动跳过。</div>
     </div>
     <!-- 关于 / 更新检查（打包版没有 git，靠这里检查 GitHub Releases） -->
-    <div class="share-section" id="aboutSection">
-      <div class="pop-label">关于</div>
-      <div class="sched-row about-row">
-        <span id="appVersionLabel" class="about-version">音乐聚合播放器 · v—</span>
-        <button id="checkUpdateBtn" class="sched-btn" aria-label="检查更新" title="检查 GitHub 上是否有新版本"><svg class="ic"><use href="#i-download"/></svg><span>检查更新</span></button>
-      </div>
-      <div id="updateStatus" class="sched-note" aria-live="polite"></div>
-    </div>
-    <!-- 一键清空：每类数据一个按钮，二次确认 -->
     <div class="share-section" id="dataMgmtSection">
       <div class="pop-label">数据管理</div>
       <div class="sched-row share-btns" id="clearBtnRow">
@@ -338,7 +344,20 @@
         <button class="sched-btn clear-btn danger" data-clear="all" aria-label="清空全部数据"><svg class="ic"><use href="#i-close"/></svg><span>全部</span></button>
       </div>
       <div class="sched-note">清空只影响本设备的数据，不可恢复；每项都会再确认一次。</div>
+      <div class="sched-row share-btns" style="margin-top:8px;">
+        <button id="resetAllBtn" class="sched-btn danger" aria-label="重置本机全部数据" title="清空收藏、歌单、历史、评论相关设置并恢复默认主题"><svg class="ic"><use href="#i-close"/></svg><span>重置本机全部数据</span></button>
+      </div>
+    </div><div class="share-section" id="aboutSection">
+      <div class="pop-label">关于</div>
+      <div class="sched-row about-row">
+        <span id="appVersionLabel" class="about-version">音乐聚合播放器 · v—</span>
+        <button id="checkUpdateBtn" class="sched-btn about-btn" aria-label="检查更新" title="检查 GitHub 上是否有新版本"><svg class="ic"><use href="#i-refresh"/></svg><span>检查更新</span></button>
+      </div>
+      <div id="updateStatus" class="sched-note" aria-live="polite"></div>
     </div>
+    <!-- 一键清空：每类数据一个按钮，二次确认 -->
+  </div>
+</details>
   </div>
 
   <!-- 播放条「更多」弹层（⋯ 打开）：低频控制 -->

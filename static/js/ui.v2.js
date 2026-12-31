@@ -1313,12 +1313,35 @@
       })
       .catch(function () { _toast('清空失败'); return null; });
   }
+  // 一键重置本机：清空全部数据（收藏/歌单/历史/笔记/标签）+ 恢复默认主题与设置
+  var _RESET_KEYS = ['music_theme', 'music_accent', 'music_eq', 'music_viz_mode', 'music_mini',
+                     'music_float_lyrics', 'music_float_lyrics_pos', 'music_notif_lyrics', 'music_sleep_mode',
+                     'music_smart_rule', 'music_view_mode', 'music_nick', 'search_history', 'music_scheduled'];
+  function resetAllData() {
+    if (typeof window.confirm !== 'function') return Promise.resolve(null);
+    if (!window.confirm('重置本机全部数据？\n\n将清空：收藏、歌单、播放历史、笔记、标签、搜索历史，并恢复默认主题和设置。\n此操作不可恢复。')) return Promise.resolve(null);
+    return fetch('/api/v1/clear', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, _dlHeaders()), body: JSON.stringify({ what: 'all' }) })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        _RESET_KEYS.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+        try {
+          if (typeof window.setThemeMode === 'function') window.setThemeMode('dark');
+          if (typeof window.setAccent === 'function') window.setAccent('purple');
+        } catch (e) {}
+        _toast('已重置：数据已清空，设置已恢复默认');
+        setTimeout(function () { try { location.reload(); } catch (e) {} }, 900);
+        return d;
+      })
+      .catch(function () { _toast('重置失败'); return null; });
+  }
   (function bindClear() {
     var row = document.getElementById('dataMgmtSection');
     if (!row) return;
     row.querySelectorAll('[data-clear]').forEach(function (b) {
       b.addEventListener('click', function () { clearData(b.getAttribute('data-clear')); });
     });
+    var rst = document.getElementById('resetAllBtn');
+    if (rst) rst.addEventListener('click', resetAllData);
   })();
 
 

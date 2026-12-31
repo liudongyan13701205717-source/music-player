@@ -1593,3 +1593,25 @@ select::-ms-expand { display: none; }
   #npSheet .np-lyrics .lyric-line.lyric-active { color: var(--text); transform: scale(1.04); }
   #npSheet .np-sheet-close { position: absolute; top: 18px; right: 18px; }
 }
+
+/* ===== 设置弹层分组（常用 / 播放 / 数据与关于）===== */
+details.settings-group { border-bottom: 1px solid var(--border); padding: 2px 0; }
+details.settings-group:last-child { border-bottom: none; }
+summary.settings-group-title {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 44px; cursor: pointer; user-select: none;
+  font-size: var(--fs-13); font-weight: 600; color: var(--text);
+  list-style: none;
+}
+summary.settings-group-title::-webkit-details-marker { display: none; }
+summary.settings-group-title .chev { width: 18px; height: 18px; color: var(--text-dim); transition: transform 0.15s; }
+details[open] > summary.settings-group-title .chev { transform: rotate(180deg); }
+.settings-group-body { padding: 2px 0 10px 0; }
+/* 检查更新 / 导出等按钮：图标与文字垂直居中，高度与设置区一致（修错版） */
+.sched-btn.about-btn, .share-btns .sched-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 36px; padding: 0 12px; line-height: 1;
+}
+.sched-btn.about-btn .ic, .share-btns .sched-btn .ic { width: 16px; height: 16px; flex-shrink: 0; }
+.about-row { align-items: center; gap: 10px; }
+@media (max-width: 767px) { .sched-btn.about-btn, .share-btns .sched-btn { min-height: 44px; height: auto; } }
