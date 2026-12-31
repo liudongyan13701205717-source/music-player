@@ -2024,6 +2024,70 @@ async function testFloatLyrics() {
 }
 
 // =====================================================================
+// F5 智能歌单（零后端，客户端由既有端点拼装）
+// =====================================================================
+async function testSmart() {
+  group('smart 智能歌单');
+  const py = `
+import os, sys, sqlite3, datetime
+db = os.path.join(${JSON.stringify(tmp)}, "smoke.db")
+c = sqlite3.connect(db)
+c.execute("DELETE FROM play_stats WHERE user_id=?", (${JSON.stringify(FIXED_DEV)},))
+c.execute("DELETE FROM favorites WHERE user_id=?", (${JSON.stringify(FIXED_DEV)},))
+now = datetime.datetime.now()
+rows = [
+    ("bilibili_BVsm01", "夜曲", "周杰伦", "", 226.0, 3 * 24 * 60),     # 3 天前
+    ("bilibili_BVsm02", "稻香", "周杰伦", "", 223.0, 30 * 24 * 60),    # 30 天前
+]
+for sid, title, artist, cover, dur, mins_ago in rows:
+    played = (now - datetime.timedelta(minutes=mins_ago)).isoformat(sep=" ", timespec="milliseconds")
+    c.execute("INSERT INTO play_stats (song_id, title, artist, cover_url, duration, user_id, played_at) VALUES (?,?,?,?,?,?,?)",
+              (sid, title, artist, cover, dur, ${JSON.stringify(FIXED_DEV)}, played))
+# 收藏一首从未听过的
+c.execute("INSERT OR REPLACE INTO favorites (id, title, artist, user_id) VALUES (?,?,?,?)",
+          ("bilibili_BVsm03", "青花瓷", "周杰伦", ${JSON.stringify(FIXED_DEV)}))
+c.commit(); c.close()
+`;
+  try { execFileSync(process.env.PYTHON || 'python', ['-c', py], { stdio: ['ignore', 'pipe', 'pipe'] }); }
+  catch (e) { check('预置智能歌单数据', false, String(e.stderr || e.message).slice(0, 300)); return; }
+
+  const r = await runAsync('smart', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const out = {};
+    out.hasApi = !!(window.UIv2 && typeof UIv2.buildSmart === 'function' && typeof UIv2.initSmart === 'function');
+    // 进入智能歌单视图
+    const link = document.querySelector('.quick-link[data-view="smart"]');
+    out.linkExists = !!link;
+    if (link) { link.click(); await wait(1200); }
+    out.rowVisible = document.getElementById('smartRow') ? getComputedStyle(document.getElementById('smartRow')).display !== 'none' : false;
+    out.chips = [...document.querySelectorAll('#smartRow [data-smart-rule]')].map(b => b.getAttribute('data-smart-rule'));
+    // 三条规则
+    out.recent7 = UIv2.buildSmart('recent7').map(s => s.title);
+    out.favUnplayed = UIv2.buildSmart('fav-unplayed').map(s => s.title);
+    out.artist = UIv2.buildSmart('artist', '周杰伦').map(s => s.title);
+    // 切规则写 localStorage
+    UIv2.setSmartRule('fav-unplayed');
+    out.lsRule = localStorage.getItem('music_smart_rule');
+    // 损坏值回落
+    localStorage.setItem('music_smart_rule', '{x');
+    out.corrupt = UIv2.getSmartRule();
+    localStorage.setItem('music_smart_rule', 'recent7');
+    return out;
+  })()`, DEV_INIT);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(s.hasApi === true, 'UIv2.buildSmart/initSmart 已暴露', s.hasApi);
+  want(s.linkExists === true, '侧栏有「智能歌单」入口', s.linkExists);
+  want(s.rowVisible === true, '#smartRow 在智能视图可见', s.rowVisible);
+  want(['recent7', 'artist', 'fav-unplayed'].every(k => (s.chips || []).includes(k)), '三条规则 chips 齐全', s.chips);
+  want(s.recent7.length === 1 && s.recent7[0] === '夜曲', 'recent7 只含近 7 天播放（夜曲）', s.recent7);
+  want(s.favUnplayed.length === 1 && s.favUnplayed[0] === '青花瓷', 'fav-unplayed 只含收藏中未听过的（青花瓷）', s.favUnplayed);
+  want(s.artist.length >= 1 && s.artist.every(t => t === '夜曲' || t === '稻香'), 'artist 规则返回该歌手全部（周杰伦）', s.artist);
+  want(s.lsRule === 'fav-unplayed', 'setSmartRule 写入 localStorage', s.lsRule);
+  want(s.corrupt === 'recent7', '损坏 music_smart_rule 回落 recent7', s.corrupt);
+}
+
+// =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
@@ -2033,7 +2097,7 @@ const tests = { init: testInit, player: testPlayerControls, accent: testAccent, 
                 'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,
                 songmenu: testSongMenu, gridlist: testGridList, queue: testQueue, playlatch: testPlayLatch,
                 continue: testContinue, kbd: testKbd,
-                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons, share: testShare, viz3: testViz3, 'float-lyrics': testFloatLyrics };
+                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons, share: testShare, viz3: testViz3, 'float-lyrics': testFloatLyrics, smart: testSmart };
 const selected = Object.keys(tests).filter(k => !ONLYS.length || ONLYS.some(o => k.includes(o)));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLYS.join(' ')); process.exit(2); }
 

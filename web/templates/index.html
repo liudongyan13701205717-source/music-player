@@ -61,6 +61,7 @@
     <symbol id="i-headphones" viewBox="0 0 24 24"><path d="M12 3c-4.97 0-9 4.03-9 9v7c0 1.1.9 2 2 2h4v-8H5v-1c0-3.87 3.13-7 7-7s7 3.13 7 7v1h-4v8h4c1.1 0 2-.9 2-2v-7c0-4.97-4.03-9-9-9z"/></symbol>
     <symbol id="i-check-box-outline" viewBox="0 0 24 24"><path d="M19 5v14H5V5h14zm0-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-8.99 13.5L16 10.9l-1.41-1.42-3.58 3.58-1.77-1.77L7.83 12.7l3.18 3.8z"/></symbol>
     <symbol id="i-check-box" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-8.99 13.5L16 10.9l-1.41-1.42-3.58 3.58-1.77-1.77L7.83 12.7l3.18 3.8z"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2l2.2 6.2L20 10l-5.8 1.8L12 18l-2.2-6.2L4 10l5.8-1.8L12 2z"/></symbol>
     <symbol id="i-lyrics" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></symbol>
     <symbol id="i-float-lyrics" viewBox="0 0 24 24"><path d="M19 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 16H5V4h14v14zM7 7h10v2H7V7zm0 4h6v2H7v-2z"/></symbol>
     <symbol id="i-ab-loop" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zM12 13v-1h-1l-1 .5v.5h1.5v3H11v-3h1z"/></symbol>
@@ -111,6 +112,9 @@
       <div class="quick-link" data-view="playlists" onclick="switchView('playlists')">
         <svg class="ic"><use href="#i-folder"/></svg><span>我的歌单</span>
       </div>
+      <div class="quick-link" data-view="smart" onclick="switchView('smart')" id="smartLink">
+        <svg class="ic"><use href="#i-spark"/></svg><span>智能歌单</span>
+      </div>
       <div class="quick-link" data-view="downloads" onclick="switchView('downloads')" id="downloadsLink">
         <svg class="ic"><use href="#i-download"/></svg><span>下载记录</span>
       </div>
@@ -141,7 +145,8 @@
     </div>
     <!-- F7 继续听行（最近播放 + 常听歌手，渲染与交互由 ui.v2.js 接管） -->
     <div id="continueRow" class="continue-row" style="display:none;" aria-label="继续听"></div>
-    <div class="song-list" id="songList">
+    <div id="smartRow" class="smart-row" style="display:none;"></div>
+<div class="song-list" id="songList">
       <div class="empty-state">
         <svg class="ic empty-ic"><use href="#i-headphones"/></svg>
         <p>输入关键词开始搜索</p>

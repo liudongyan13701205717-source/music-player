@@ -1813,6 +1813,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
         loadRecommend();
       } else if (view === 'downloads') {
         loadDownloadRecords();
+      } else if (view === 'smart') {
+        if (window.UIv2 && typeof UIv2.initSmart === 'function') { try { UIv2.initSmart(); } catch (e) {} }
       } else if (view === 'search') {
         if (window.UIv2 && typeof UIv2.initContinue === 'function') { try { UIv2.initContinue(); } catch (e) {} }
         songList.innerHTML = '<div class="empty-state"><svg class="ic empty-ic"><use href="#i-search"/></svg><p>输入关键词开始搜索</p></div>';

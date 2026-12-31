@@ -1464,3 +1464,16 @@ select::-ms-expand { display: none; }
 #floatLyricsClose .ic { width: 14px; height: 14px; }
 #floatLyricsClose::after { content: ''; position: absolute; inset: -10px; }
 @media (max-width: 767px) { #floatLyrics { width: calc(100vw - 24px); left: 12px; top: 70px; } }
+
+/* ===== F5 智能歌单 chips ===== */
+.smart-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.smart-chip {
+  display: inline-flex; align-items: center;
+  min-height: 36px; padding: 0 14px;
+  background: var(--input-bg); border: 1px solid var(--border);
+  border-radius: 999px; color: var(--text);
+  font-size: var(--fs-13); cursor: pointer; white-space: nowrap;
+}
+.smart-chip:hover { border-color: var(--accent); color: var(--accent); }
+.smart-chip.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+@media (max-width: 767px) { .smart-chip { min-height: 44px; } }

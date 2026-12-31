@@ -1072,6 +1072,115 @@
     if (localStorage.getItem('music_float_lyrics') === '1') toggleFloatLyrics(true);
   }
 
+  // ===== F5 智能歌单（零后端：由既有端点客户端拼装）=====
+  // 规则：recent7（近 7 天常听）/ artist（某歌手全部）/ fav-unplayed（收藏中从未听过的）。
+  var SMART_RULES = ['recent7', 'artist', 'fav-unplayed'];
+  var smartState = { rule: 'recent7', artist: '' };
+  var smartCache = null;
+
+  function _smartNormRule(r) {
+    try { return SMART_RULES.indexOf(r) >= 0 ? r : 'recent7'; } catch (e) { return 'recent7'; }
+  }
+  function getSmartRule() {
+    try { return _smartNormRule(localStorage.getItem('music_smart_rule')); } catch (e) { return 'recent7'; }
+  }
+  function setSmartRule(r) {
+    smartState.rule = _smartNormRule(r);
+    try { localStorage.setItem('music_smart_rule', smartState.rule); } catch (e) {}
+    return smartState.rule;
+  }
+  function _smartFetch() {
+    var f = (typeof window.apiFetch === 'function') ? window.apiFetch : function (u) { return fetch(u); };
+    return Promise.all([
+      f('/api/my/music?limit=100').then(function (r) { return r.json(); }).catch(function () { return {}; }),
+      f('/api/favorites').then(function (r) { return r.json(); }).catch(function () { return {}; })
+    ]).then(function (arr) {
+      smartCache = { music: arr[0] || {}, favorites: (arr[1] && arr[1].favorites) || [] };
+      return smartCache;
+    });
+  }
+  function _smartFavToSong(f) {
+    return { id: f.id || f.song_id, title: f.title || '', artist: f.artist || '', cover_url: f.cover_url || '', platform: f.platform || '' };
+  }
+  function _smartUpcomingFromList(list, days) {
+    // recent 的 last_played 是 ISO 串（"2026-12-31 10:00:00" 或带 T）→ 直接和 7 天前比
+    var cutoff = Date.now() - days * 86400000;
+    return (list || []).filter(function (s) {
+      if (!s || !s.last_played) return false;
+      var t = Date.parse(String(s.last_played).replace(' ', 'T'));
+      return !isNaN(t) && t >= cutoff;
+    }).sort(function (a, b) { return (b.plays || 0) - (a.plays || 0); }).slice(0, 30);
+  }
+  function buildSmart(rule, artist) {
+    var r = _smartNormRule(rule);
+    var songs = [];
+    if (r === 'recent7') {
+      songs = _smartUpcomingFromList((smartCache && smartCache.music && smartCache.music.recent) || [], 7);
+    } else if (r === 'artist') {
+      var want = artist || smartState.artist || '';
+      var m = (smartCache && smartCache.music) || {};
+      var pool = (m.top || []).concat(m.recent || []);
+      var seen = {};
+      songs = pool.filter(function (s) {
+        if (!s || !s.artist) return false;
+        if (String(s.artist).indexOf(want) < 0) return false;
+        if (seen[s.id]) return false;
+        seen[s.id] = 1; return true;
+      }).slice(0, 30);
+    } else if (r === 'fav-unplayed') {
+      var m2 = (smartCache && smartCache.music) || {};
+      var played = {};
+      (m2.top || []).concat(m2.recent || []).forEach(function (s) { if (s && s.id) played[s.id] = 1; });
+      songs = ((smartCache && smartCache.favorites) || []).filter(function (f) {
+        return f && f.id && !played[f.id];
+      }).map(_smartFavToSong).slice(0, 30);
+    }
+    return songs;
+  }
+  function renderSmartRow() {
+    var row = document.getElementById('smartRow');
+    if (!row) return;
+    var rule = smartState.rule;
+    var html = '';
+    var labels = { recent7: '近 7 天常听', artist: '某歌手', 'fav-unplayed': '收藏里没听过的' };
+    SMART_RULES.forEach(function (k) {
+      html += '<button class="smart-chip' + (k === rule ? ' active' : '') + '" data-smart-rule="' + k + '">' + labels[k] + '</button>';
+    });
+    if (rule === 'artist') {
+      var artists = ((smartCache && smartCache.music && smartCache.music.top_artists) || []).slice(0, 3);
+      artists.forEach(function (a) {
+        if (!a || !a.artist) return;
+        html += '<button class="smart-chip' + (a.artist === smartState.artist ? ' active' : '') + '" data-smart-artist="' + escapeHtml(a.artist) + '">' + escapeHtml(a.artist) + '</button>';
+      });
+    }
+    row.innerHTML = html;
+    row.style.display = 'flex';
+    row.querySelectorAll('[data-smart-rule]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        setSmartRule(b.getAttribute('data-smart-rule'));
+        smartState.artist = '';
+        renderSmartRow();
+        renderSongs(buildSmart(smartState.rule));
+      });
+    });
+    row.querySelectorAll('[data-smart-artist]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        smartState.artist = b.getAttribute('data-smart-artist');
+        renderSmartRow();
+        renderSongs(buildSmart('artist', smartState.artist));
+      });
+    });
+  }
+  function initSmart() {
+    smartState.rule = getSmartRule();
+    smartState.artist = '';
+    if (smartCache) { renderSmartRow(); renderSongs(buildSmart(smartState.rule)); return; }
+    _smartFetch().then(function () {
+      renderSmartRow();
+      renderSongs(buildSmart(smartState.rule));
+    }).catch(function () { renderSmartRow(); });
+  }
+
   window.UIv2 = {
     toggleSettings: toggleSettings,
     openPop: openPop,
@@ -1101,6 +1210,10 @@
     renderShareCanvas: renderShareCanvas,
     shareImage: shareImage,
     shareNative: shareNative,
-    toggleFloatLyrics: toggleFloatLyrics
+    toggleFloatLyrics: toggleFloatLyrics,
+    initSmart: initSmart,
+    buildSmart: buildSmart,
+    setSmartRule: setSmartRule,
+    getSmartRule: getSmartRule
   };
 })();
