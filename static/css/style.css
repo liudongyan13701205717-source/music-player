@@ -934,6 +934,21 @@ img { display: block; }
   border: none;
   color: var(--on-accent);
 }
+
+/* 分享与导出区（B-10）：按钮带图标；移动端三枚并排不换行溢出则纵向堆叠 */
+.share-section { margin-top: 4px; }
+.share-btns { display: flex; gap: 6px; }
+.share-btns .sched-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 36px; height: auto; padding: 0 10px; white-space: nowrap;
+}
+.share-btns .sched-btn .ic { width: 16px; height: 16px; flex-shrink: 0; }
+.share-btns .sched-btn[hidden] { display: none; }
+@media (max-width: 767px) {
+  .share-btns { flex-wrap: wrap; }
+  .share-btns .sched-btn { flex: 1 1 30%; min-height: 44px; }
+}
+
 .sched-btn.primary:hover { background: var(--accent-press); color: var(--on-accent); }
 .sched-label {
   font-size: var(--fs-12);

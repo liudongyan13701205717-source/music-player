@@ -1848,6 +1848,71 @@ async function testIcons() {
 }
 
 // =====================================================================
+// B-10 分享与导出：文本导出 / 剪贴板 / 分享图 / 系统分享
+// =====================================================================
+async function testShare() {
+  group('share 分享与导出');
+  // 预置 2 条收藏（FIXED_DEV 设备桶）
+  await api('POST', '/api/favorites/remove', FIXED_DEV, { song_id: 'bilibili_BVsh01' });
+  await api('POST', '/api/favorites/remove', FIXED_DEV, { song_id: 'bilibili_BVsh02' });
+  await api('POST', '/api/favorites/add', FIXED_DEV, { song_id: 'bilibili_BVsh01', title: '夜曲', artist: '周杰伦', cover_url: '' });
+  await api('POST', '/api/favorites/add', FIXED_DEV, { song_id: 'bilibili_BVsh02', title: '青花瓷', artist: '周杰伦', cover_url: '' });
+  const initJs = `
+    (() => {
+      window.__dl = [];
+      const origCreate = URL.createObjectURL;
+      URL.createObjectURL = function(blob) { window.__dl.push({ type: blob.type, size: blob.size, text: null });
+        blob.text().then(t => { window.__dl[window.__dl.length-1].text = t; }); return 'blob:stub'; };
+      HTMLAnchorElement.prototype.click = function() { window.__anchorClicked = (this.getAttribute('download') || ''); };
+      window.__clip = null;
+      navigator.clipboard.writeText = function(t) { window.__clip = t; return Promise.resolve(); };
+      window.__shared = null;
+      navigator.share = function(o) { window.__shared = o; return Promise.resolve(); };
+      navigator.canShare = function() { return true; };
+      // 封面加载一律失败 → 走占位块路径
+      window.Image = function() { const i = document.createElement('img'); setTimeout(() => { i.onerror && i.onerror(new Event('error')); }, 5); return i; };
+      // 拦截 fetch，让 /api/favorites 返回固定歌单（不依赖服务端预置顺序）
+      const origFetch = window.fetch;
+      window.fetch = function(u, o) {
+        const url = String(u);
+        if (url.indexOf('/api/favorites') !== -1 && (!o || !o.method || o.method === 'GET')) {
+          return Promise.resolve(new Response(JSON.stringify({ favorites: [
+            { id: 'bilibili_BVsh01', song_id: 'bilibili_BVsh01', title: '夜曲', artist: '周杰伦', cover_url: '' },
+            { id: 'bilibili_BVsh02', song_id: 'bilibili_BVsh02', title: '青花瓷', artist: '周杰伦', cover_url: '' } ] }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return origFetch.apply(this, arguments);
+      };
+    })();
+  `;
+  const r = await runAsync('share', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    document.getElementById('settingsBtn').click(); await wait(300);
+    const out = { section: !!document.getElementById('shareSection'),
+      btns: ['btnExportText','btnShareImage','btnShareNative'].map(id => !!document.getElementById(id)),
+      sourceOptions: [...(document.getElementById('shareSource') ? document.getElementById('shareSource').options : [])].map(o => o.textContent) };
+    out.text = UIv2.buildShareText([{title:'夜曲',artist:'周杰伦'},{title:'青花瓷',artist:'周杰伦'}]);
+    await UIv2.exportText([{title:'夜曲',artist:'周杰伦'}], '我的收藏'); await wait(400);
+    out.dl = (window.__dl || [])[0] || null; out.dlName = window.__anchorClicked || ''; out.clip = window.__clip;
+    const canvas = await UIv2.renderShareCanvas([{title:'夜曲',artist:'周杰伦',cover_url:'http://x/a.jpg'},{title:'青花瓷',artist:'周杰伦',cover_url:''}], '我的收藏');
+    out.canvas = canvas ? [canvas.width, canvas.height] : null;
+    try { out.dataUrl = canvas.toDataURL('image/png').slice(0, 22); } catch (e) { out.dataUrlErr = String(e); }
+    await UIv2.shareNative('hello'); out.shared = window.__shared;
+    return out;
+  })()`, initJs + DEV_INIT);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(s.section && s.btns.every(Boolean), '设置弹层有「分享与导出」区与三个按钮', s);
+  want(s.sourceOptions.some(t => /收藏/.test(t)), '来源选择含「我的收藏」', s.sourceOptions);
+  want(s.text === '夜曲 - 周杰伦\n青花瓷 - 周杰伦', 'buildShareText 生成「歌名 - 歌手」逐行文本', JSON.stringify(s.text));
+  want(s.dl && /text\/plain/.test(s.dl.type) && /夜曲 - 周杰伦/.test(s.dl.text || ''), '导出文本触发 .txt 下载且内容正确', s.dl);
+  want(/收藏\.txt$/.test(s.dlName), '下载文件名含来源名 + .txt', s.dlName);
+  want(s.clip && /夜曲/.test(s.clip), '导出文本同时写入剪贴板', s.clip);
+  want(s.canvas && s.canvas[0] === 1080 && s.canvas[1] === 1080, '分享图 canvas 1080×1080', s.canvas);
+  want(s.dataUrl === 'data:image/png;base64,' && !s.dataUrlErr, '封面加载失败也不污染 canvas（toDataURL 不抛错，走占位块）', s.dataUrlErr || s.dataUrl);
+  want(s.shared && s.shared.text === 'hello', '系统分享调用 navigator.share 并带文本', s.shared);
+}
+
+// =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
@@ -1857,7 +1922,7 @@ const tests = { init: testInit, player: testPlayerControls, accent: testAccent, 
                 'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,
                 songmenu: testSongMenu, gridlist: testGridList, queue: testQueue, playlatch: testPlayLatch,
                 continue: testContinue, kbd: testKbd,
-                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons };
+                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons, share: testShare };
 const selected = Object.keys(tests).filter(k => !ONLYS.length || ONLYS.some(o => k.includes(o)));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLYS.join(' ')); process.exit(2); }
 
