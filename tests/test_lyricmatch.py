@@ -512,3 +512,55 @@ def test_api_lyrics_filters_instrumental(client, monkeypatch):
     r = client.get("/api/lyrics?song_id=bilibili_BVtc3b&artist=%E5%91%A8%E6%9D%B0%E4%BC%A6&title=%E5%A4%9C%E6%9B%B2")
     d = r.get_json()
     assert d["success"] is False and d["lyrics"] == [] and d["confidence"] == 0.0
+
+
+# ===========================================================================
+# 非原曲拒绝 + 空格分隔「歌手 歌名」（用户：没歌词就去搜最像的，结果完全不一样）
+# ===========================================================================
+from core.lyricmatch import is_non_original  # noqa: E402
+
+
+@pytest.mark.parametrize("title", [
+    "周杰伦 晴天 翻唱 女声版",
+    "周杰伦 晴天 吉他教学 只弹前奏",
+    "周杰伦 晴天 抖音热门片段 15秒",
+    "周杰伦 晴天 2024演唱会 live 全场大合唱",
+    "周杰伦 晴天 DJ版 重低音 车载",
+    "【纯音乐】雨声白噪音 助眠 8小时",
+    "钢琴翻奏 夜曲 自学三个月成果",
+])
+def test_non_original_detected(title):
+    assert is_non_original(title) is True
+
+
+@pytest.mark.parametrize("title", [
+    "周杰伦 - 夜曲 MV 2160P修复版",
+    "【Hi-Res无损】周杰伦-夜曲「为你弹奏肖邦的夜曲」动态歌词",
+    "夜曲-周杰伦",
+    "《夜曲》周杰伦丨百万级录音棚试听丨",
+])
+def test_original_not_flagged(title):
+    assert is_non_original(title) is False
+
+
+def test_parse_space_separated_artist_title():
+    assert parse_video_title("周杰伦 晴天", "某UP") == ("晴天", "周杰伦")
+    # 前半太长 / 像描述词 → 不拆
+    assert parse_video_title("周杰伦 Hosea 柯有伦", "某UP")[0] == "Hosea 柯有伦"
+
+
+def test_parse_bracket_tag_then_dash():
+    assert parse_video_title("【Hi-Res无损】周杰伦-夜曲「为你弹奏肖邦的夜曲」动态歌词", "某UP") == ("夜曲", "周杰伦")
+    assert parse_video_title("周杰伦《夜曲》 MV Hi-Res无损音频超清修复", "某UP") == ("夜曲", "周杰伦")
+
+
+def test_lyrics_source_refuses_non_original(monkeypatch):
+    """翻唱/片段标题 → 歌词源直接返回 []，不发请求。"""
+    import sources.bilibili as blib
+    calls = []
+    def fake_get(*a, **k):
+        calls.append(1); raise AssertionError("不应发起网络请求")
+    monkeypatch.setattr(blib.requests, "get", fake_get)
+    assert blib.get_lyrics_from_netease("某UP", "周杰伦 晴天 翻唱 女声版") == []
+    assert blib.get_lyrics_from_qq("某UP", "周杰伦 晴天 抖音热门片段 15秒") == []
+    assert calls == []

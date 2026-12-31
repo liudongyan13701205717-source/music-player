@@ -406,6 +406,57 @@ _PVT_BOOK_BRACKET_RE = re.compile(r"[《]([^《》]{1,20})[》]")
 _PVT_QUOTE_BRACKET_RE = re.compile(r"\s*[「『【].*$")   # 歌词引文 / 标签：一律当尾部噪声
 _PVT_LEAD_LATIN_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._']*\s+")
 _PVT_LEFTOVER_RE = re.compile(r"[「」『丨｜《》【】]")
+
+# 非原曲特征词：命中即认为"这个视频不是这首歌的原版"（翻唱/Live/片段/教学/remix/伴奏）。
+# 宁可不配词，也不给一份对不上的歌词（用户：没歌词就会去搜最像的，结果完全不一样）。
+# 线性子串匹配，不用正则量词。
+_NON_ORIGINAL_WORDS = (
+    "翻唱", "cover", "翻自", "自弹自唱", "弹唱", "清唱", "学唱", "哼唱",
+    "live", "现场", "演唱会", "音乐会", "大合唱",
+    "片段", "剪辑", "cut", "预览", "预告", "snippet",
+    "教学", "教程", "保姆级", "自学", "扒谱", "即兴",
+    "remix", "dj版", "dj 版", "重低音", "车载", "加速版", "降速",
+    "伴奏", "karaoke", "卡拉ok", "instrumental", "纯音乐", "白噪音", "助眠",
+    "钢琴版", "吉他版", "八音盒", "lofi", "remake", "改编", "串烧", "合辑", "合集",
+)
+_NON_ORIGINAL_RES_RE = re.compile(r"\b\d{1,2}\s*(?:秒|s)\b", re.IGNORECASE)
+
+
+_NOISE_TAG_PAIRS = (("【", "】"), ("「", "」"), ("『", "』"), ("[", "]"), ("(", ")"), ("（", "）"))
+
+
+def _pvt_strip_noise_tags(text: str) -> str:
+    """只剥首尾的【噪声标签】（内容是描述词/数字/短装饰）；《歌名》书名号永远保留。"""
+    changed = True
+    while changed:
+        changed = False
+        t = text.strip()
+        for lo, hi in _NOISE_TAG_PAIRS:
+            if t.startswith(lo) and hi in t:
+                inner = t[1:t.index(hi)]
+                if _is_tag_word(inner.strip().lower()) or len(inner.strip()) <= 6 or any(w in inner.lower() for w in ("无损", "hi-res", "hires", "4k", "8k", "高清", "超清", "修复", "remaster")):
+                    text = t[t.index(hi) + 1:]
+                    changed = True
+                    break
+            if t.endswith(hi) and lo in t:
+                inner = t[t.rindex(lo) + 1:-1]
+                if _is_tag_word(inner.strip().lower()) or len(inner.strip()) <= 6 or any(w in inner.lower() for w in ("无损", "hi-res", "hires", "4k", "8k", "高清", "超清", "修复", "remaster")):
+                    text = t[:t.rindex(lo)]
+                    changed = True
+                    break
+    return text
+
+
+def is_non_original(title: str) -> bool:
+    """标题是否表明这不是原曲（翻唱/片段/教学/remix 等）。"""
+    t = " " + str(title or "").lower() + " "
+    for w in _NON_ORIGINAL_WORDS:
+        if w in t:
+            return True
+    if _NON_ORIGINAL_RES_RE.search(t):
+        return True
+    return False
+
 # 描述词：命中即从该词起截断到行尾（零回溯：逐词扫描，不用正则量词）
 _PVT_DESC_WORDS = (
     "mv", "live", "4k", "8k", "官方", "高清", "超清", "修复", "完整版", "剪辑", "混剪",
@@ -494,7 +545,8 @@ def parse_video_title(raw_title: str, artist_hint: str = "") -> tuple:
     raw = _normalize_ws(raw.replace("丨", " ").replace("｜", " "))
     # 先剥歌词引文/【标签】和尾部描述（MV/修复版/新专辑《…》即将发行…），
     # 否则描述里的 "-"（Hi-Res）和《》会被误当成歌手分隔符/歌名。
-    raw = _PVT_QUOTE_BRACKET_RE.sub("", raw)
+    raw = _pvt_strip_noise_tags(raw)              # 先剥首尾噪声标签【4K】【无损】（保留《歌名》）
+    raw = _PVT_QUOTE_BRACKET_RE.sub("", raw)       # 再剥「歌词引文」及其后
     raw = _TAIL_FEAT_RE.sub("", raw)
     raw = _pvt_cut_at_descriptor(raw)
     raw = _TAIL_DESC_RE.sub("", raw)
@@ -502,10 +554,19 @@ def parse_video_title(raw_title: str, artist_hint: str = "") -> tuple:
 
     title, artist = "", ""
 
+    # 0) 空格分隔的「歌手 歌名」（"周杰伦 晴天"）：只在前半像人名（≤6 字、无描述词）时拆
+    if _PVT_SEP_RE.search(raw) is None and " " in raw.strip():
+        parts0 = raw.strip().split(" ", 1)
+        if len(parts0) == 2 and parts0[0] and parts0[1] and len(parts0[0]) <= 6 and not _is_all_noise(parts0[0]) \
+                and _pvt_cut_at_descriptor(parts0[0]) == parts0[0] and hint_key and _norm_key(parts0[0]) != hint_key:
+            title, artist = parts0[1].strip(), parts0[0].strip()
+
     # 1) 优先按第一个分隔符切两段（"周杰伦-夜曲" / "夜曲-周杰伦" / "Jay 周杰伦 - 夜曲"）。
     #    切分后每侧各自剥掉尾部 MV/修复版/歌词引文，避免后面的《别的歌》抢走歌名。
     parts = _PVT_SEP_RE.split(raw, maxsplit=1)
-    if len(parts) == 2:
+    if title:
+        pass                      # 0) 已拆出「歌手 歌名」
+    elif len(parts) == 2:
         title, artist = _pvt_pick(parts[0], parts[1], hint_key)
     else:
         # 2) 无分隔符：《》书名号段最像歌名（B 站习惯用《》标歌名）
