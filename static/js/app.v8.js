@@ -295,7 +295,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       saveSearchHistory(q);
       state._searched = true;
       state.searchResults = [];
-      document.getElementById('songList').innerHTML = '<div class="empty-state"><svg class="ic empty-ic pulse"><use href="#i-search"/></svg><p>正在搜索并过滤不可播放歌曲...</p><p style="font-size:12px;color:var(--text-dim);margin-top:6px">首次搜索会慢一点，后续同类结果会走缓存</p></div>';
+      document.getElementById('songList').innerHTML = '<div class="empty-state"><svg class="ic empty-ic pulse"><use href="#i-search"/></svg><p>正在搜索并过滤不可播放歌曲...</p><p style="font-size:12px;color:var(--text-dim);margin-top:6px">三源实时搜索，结果按可播放性过滤</p></div>';
       // 无限滚动状态
       state.searchPage = 1; state.searchHasMore = true; state.searchLoading = false; state.searchQuery = q;
       apiFetch(API + '/search?q=' + encodeURIComponent(q) + '&limit=20&page=1').then(r => {
@@ -315,7 +315,6 @@ window.__APP_VERSION = "20260606-commercial-polish";
         state.searchHasMore = d.has_more !== false;
         renderSongs(d.results);
         _ensureSearchSentinel(d.has_more !== false);
-        if (d.cached) showToast('已使用缓存结果，加载更快');
       }).catch(() => {
         document.getElementById('songList').innerHTML = '<div class="empty-state"><span class="icon">😩</span><p>搜索失败，请稍后再试</p><p style="font-size:12px;color:var(--text-dim);margin-top:6px">可能是B站接口波动或网络超时</p></div>';
       });

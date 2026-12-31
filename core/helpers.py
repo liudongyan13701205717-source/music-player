@@ -78,9 +78,7 @@ def enrich_covers(songs, max_workers=8):
 _PLAYABLE_CACHE = {}  # bvid -> {ok, ts, reason}
 _PLAYABLE_OK_TTL = 6 * 3600
 _PLAYABLE_BAD_TTL = 24 * 3600
-_SEARCH_RESULT_CACHE = {}  # key -> {ts, results}
-_SEARCH_RESULT_TTL = 300
-_SEARCH_RESULT_CACHE_MAX = 100
+# 搜索结果缓存已移除（用户要求：切换音源后必须立即生效，每次都真实搜索）。
 _CHARTS_RESULT_CACHE = {}  # limit -> {ts, songs}
 _CHARTS_RESULT_TTL = 180
 _CHARTS_RESULT_CACHE_MAX = 50

@@ -323,7 +323,6 @@ def test_search_page_passthrough_and_has_more(client, monkeypatch):
     monkeypatch.setattr(rs, "search_all", fake_search_all)
     monkeypatch.setattr(rs, "_filter_playable_songs", lambda songs, target_limit, max_workers: songs[:target_limit])
     monkeypatch.setattr(rs, "enrich_covers", lambda songs, max_workers: None)
-    rs._SEARCH_RESULT_CACHE.clear()
     r1 = client.get("/api/search?q=夜曲&page=1&limit=5")
     assert r1.status_code == 200 and r1.get_json()["page"] == 1 and r1.get_json()["has_more"] is True
     r2 = client.get("/api/search?q=夜曲&page=2&limit=5")
@@ -349,3 +348,24 @@ def test_search_has_more_computed_in_aggregator(monkeypatch):
     monkeypatch.setattr(agg, "get_providers", lambda enabled_only=True: [SrcShort()])
     short = agg.search_all("q", 5, 2)
     assert short["has_more"] is False and short["page"] == 2
+
+
+# ---------------------------------------------------------------------------
+# 搜索无缓存：每次都真搜（切换音源后立即生效）
+# ---------------------------------------------------------------------------
+def test_search_has_no_result_cache(client, monkeypatch):
+    import routes.search as rs
+    calls = []
+    def fake(q, limit=20, page=1):
+        calls.append(q)
+        return {"results": [{"id": f"bilibili_BVnc{len(calls)}", "title": "t", "artist": "a", "platform": "bilibili"}],
+                "total": 1, "has_more": False, "page": page}
+    monkeypatch.setattr(rs, "search_all", fake)
+    monkeypatch.setattr(rs, "_filter_playable_songs", lambda songs, target_limit, max_workers: songs)
+    monkeypatch.setattr(rs, "enrich_covers", lambda songs, max_workers: None)
+    r1 = client.get("/api/search?q=夜曲").get_json()
+    r2 = client.get("/api/search?q=夜曲").get_json()
+    assert len(calls) == 2, "两次相同搜索必须都真实执行"
+    assert r1["results"][0]["id"] != r2["results"][0]["id"]
+    assert "cached" not in r1 and "cached" not in r2
+    assert not hasattr(rs, "_SEARCH_RESULT_CACHE")
