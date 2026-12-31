@@ -252,3 +252,35 @@ def api_v1_import():
         return jsonify({"error": "导入内容必须是导出文件同构的 JSON"}), 400
     imported, skipped = _import_json(uid, payload)
     return jsonify({"success": True, "imported": imported, "skipped": skipped})
+
+
+# ===== 一键清空（F：用户"一键清空等等，比如一键清空播放列表"）=====
+_CLEARERS = {
+    "favorites": "clear_favorites",
+    "playlists": "clear_playlists",
+    "history": "clear_play_history",
+    "notes": "clear_notes",
+    "tags": "clear_tags",
+}
+
+
+@bp.route("/api/v1/clear", methods=["POST"])
+def api_v1_clear():
+    """清空当前设备桶的某一类数据。body: {"what": "favorites|playlists|history|notes|tags|all"}"""
+    err = _check_rate_limit()
+    if err:
+        return err
+    uid = _uid()
+    data = request.get_json(silent=True) or {}
+    what = str(data.get("what") or "").strip().lower()
+    import core.database as _db
+    targets = list(_CLEARERS) if what == "all" else ([what] if what in _CLEARERS else [])
+    if not targets:
+        return jsonify({"error": "未知的清空目标"}), 400
+    result = {}
+    for key in targets:
+        try:
+            result[key] = getattr(_db, _CLEARERS[key])(uid)
+        except Exception:
+            result[key] = 0
+    return jsonify({"success": True, "cleared": result, "what": what})

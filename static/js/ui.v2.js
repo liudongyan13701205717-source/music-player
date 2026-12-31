@@ -1359,6 +1359,40 @@
     });
   })();
 
+
+  // ===== 一键清空（数据管理）=====
+  var _CLEAR_LABEL = { favorites: '收藏', playlists: '歌单', history: '播放历史', notes: '笔记', tags: '标签', all: '全部数据' };
+  function clearData(what) {
+    var label = _CLEAR_LABEL[what];
+    if (!label) return Promise.resolve(null);
+    if (typeof window.confirm === 'function' && !window.confirm('确定清空' + label + '？只影响本设备，不可恢复。')) return Promise.resolve(null);
+    return fetch('/api/v1/clear', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, _dlHeaders()), body: JSON.stringify({ what: what }) })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.success) {
+          var total = 0; Object.keys(d.cleared || {}).forEach(function (k) { total += d.cleared[k] || 0; });
+          _toast('已清空' + label + '（' + total + ' 条）');
+          // 当前视图若是被清空的数据，刷新一下
+          try {
+            var v = (window.state && state.currentView) || '';
+            if ((what === 'favorites' || what === 'all') && v === 'favorites' && typeof window.loadFavorites === 'function') loadFavorites();
+            if ((what === 'playlists' || what === 'all') && v === 'playlists' && typeof window.loadPlaylists === 'function') loadPlaylists();
+          } catch (e) {}
+        } else {
+          _toast('清空失败：' + ((d && d.error) || '未知错误'));
+        }
+        return d;
+      })
+      .catch(function () { _toast('清空失败'); return null; });
+  }
+  (function bindClear() {
+    var row = document.getElementById('dataMgmtSection');
+    if (!row) return;
+    row.querySelectorAll('[data-clear]').forEach(function (b) {
+      b.addEventListener('click', function () { clearData(b.getAttribute('data-clear')); });
+    });
+  })();
+
   window.UIv2 = {
     toggleSettings: toggleSettings,
     openPop: openPop,
@@ -1396,6 +1430,7 @@
     openNoteTag: openNoteTag,
     exportData: exportData,
     importData: importData,
-    refreshCacheInfo: refreshCacheInfo
+    refreshCacheInfo: refreshCacheInfo,
+    clearData: clearData
   };
 })();

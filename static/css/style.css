@@ -1508,3 +1508,7 @@ select::-ms-expand { display: none; }
 
 /* ===== F6 数据同步 / B-11 缓存工具条 ===== */
 .dl-cache-size { flex: 1; font-size: var(--fs-12); color: var(--text-dim); align-self: center; white-space: nowrap; }
+
+/* 一键清空按钮 */
+.clear-btn.danger { border-color: var(--danger, #ef4444); color: var(--danger, #ef4444); }
+.clear-btn.danger:hover { background: var(--danger, #ef4444); color: #fff; }

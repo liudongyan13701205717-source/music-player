@@ -290,6 +290,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
     function performSearch() {
       const q = document.getElementById('searchBox').value.trim();
       if (!q) return;
+      // 在收藏/歌单等视图里搜索 → 自动切回搜索视图（用户：留在原页面很别扭）
+      if (state.currentView !== 'search') { try { switchView('search'); } catch (e) {} }
       saveSearchHistory(q);
       state._searched = true;
       state.searchResults = [];

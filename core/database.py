@@ -749,3 +749,58 @@ def list_tags(device_id, song_id=None):
         return sorted(agg.values(), key=lambda e: (-e["count"], e["tag"]))
     finally:
         conn.close()
+
+
+# ===== 一键清空（按设备桶；返回删除条数）=====
+def clear_favorites(user_id="default"):
+    conn = get_db()
+    try:
+        n = conn.execute("DELETE FROM favorites WHERE user_id=?", (str(user_id),)).rowcount
+        conn.commit()
+        return n
+    finally:
+        conn.close()
+
+
+def clear_playlists(user_id="default"):
+    conn = get_db()
+    try:
+        pids = [r[0] for r in conn.execute("SELECT id FROM playlists WHERE user_id=?", (str(user_id),)).fetchall()]
+        n = 0
+        for pid in pids:
+            conn.execute("DELETE FROM playlist_songs WHERE playlist_id=?", (pid,))
+        n = conn.execute("DELETE FROM playlists WHERE user_id=?", (str(user_id),)).rowcount
+        conn.commit()
+        return n
+    finally:
+        conn.close()
+
+
+def clear_play_history(user_id="default"):
+    conn = get_db()
+    try:
+        n = conn.execute("DELETE FROM play_stats WHERE user_id=?", (str(user_id),)).rowcount
+        conn.commit()
+        return n
+    finally:
+        conn.close()
+
+
+def clear_notes(user_id="default"):
+    conn = get_db()
+    try:
+        n = conn.execute("DELETE FROM song_notes WHERE device_id=?", (str(user_id),)).rowcount
+        conn.commit()
+        return n
+    finally:
+        conn.close()
+
+
+def clear_tags(user_id="default"):
+    conn = get_db()
+    try:
+        n = conn.execute("DELETE FROM song_tags WHERE device_id=?", (str(user_id),)).rowcount
+        conn.commit()
+        return n
+    finally:
+        conn.close()

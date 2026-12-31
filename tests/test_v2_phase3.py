@@ -227,3 +227,36 @@ def test_cache_clear_oserror_tolerated(client, monkeypatch):
 def test_cache_endpoints_anonymous(client):
     assert client.get("/api/my/cache").status_code == 200
     assert client.post("/api/my/cache/clear").status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# 一键清空
+# ---------------------------------------------------------------------------
+def test_clear_each_domain(client):
+    _fav(client, DEV_A, "bilibili_BVcl1", "a", "b")
+    _fav(client, DEV_A, "bilibili_BVcl2", "a", "b")
+    _play(client, DEV_A, "bilibili_BVcl1", "a", "b")
+    pl = client.post("/api/playlists", json={"name": "待清"}, headers=_h(DEV_A)).get_json()
+    pid = pl.get("id") or pl.get("playlist_id")
+    client.post("/api/playlists/add", json={"id": pid, "song": {"id": "bilibili_BVcl1", "title": "a"}}, headers=_h(DEV_A))
+    client.post("/api/my/notes", json={"song_id": "bilibili_BVcl1", "note": "n"}, headers=_h(DEV_A))
+    client.post("/api/my/tags", json={"song_id": "bilibili_BVcl1", "tag": "t"}, headers=_h(DEV_A))
+    # 另一个设备的数据不受影响
+    _fav(client, DEV_B, "bilibili_BVclB", "B", "B")
+
+    r = client.post("/api/v1/clear", json={"what": "favorites"}, headers=_h(DEV_A))
+    assert r.status_code == 200 and r.get_json()["cleared"]["favorites"] == 2
+    assert client.get("/api/favorites", headers=_h(DEV_A)).get_json()["favorites"] == []
+    assert len(client.get("/api/favorites", headers=_h(DEV_B)).get_json()["favorites"]) == 1
+
+    r = client.post("/api/v1/clear", json={"what": "all"}, headers=_h(DEV_A))
+    assert r.status_code == 200
+    cleared = r.get_json()["cleared"]
+    assert cleared["playlists"] == 1 and cleared["history"] == 1 and cleared["notes"] == 1 and cleared["tags"] == 1
+    assert client.get("/api/playlists", headers=_h(DEV_A)).get_json() in ({"playlists": []}, {"lists": []}, [])
+    assert client.get("/api/my/tags?song_id=bilibili_BVcl1", headers=_h(DEV_A)).get_json()["tags"] == []
+
+
+def test_clear_unknown_target(client):
+    r = client.post("/api/v1/clear", json={"what": "everything!!"}, headers=_h(DEV_A))
+    assert r.status_code == 400

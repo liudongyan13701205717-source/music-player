@@ -2084,6 +2084,18 @@ c.commit(); c.close()
   want(s.favUnplayed.length === 1 && s.favUnplayed[0] === '青花瓷', 'fav-unplayed 只含收藏中未听过的（青花瓷）', s.favUnplayed);
   want(s.artist.length >= 1 && s.artist.every(t => t === '夜曲' || t === '稻香'), 'artist 规则返回该歌手全部（周杰伦）', s.artist);
   want(s.lsRule === 'fav-unplayed', 'setSmartRule 写入 localStorage', s.lsRule);
+  // T-J：在非搜索视图提交搜索 → 自动切回搜索视图
+  const r2 = await runAsync('smartsearch', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    document.querySelector('.quick-link[data-view=\"favorites\"]').click(); await wait(500);
+    const before = state.currentView;
+    const b = document.getElementById('searchBox'); b.value = '周杰伦';
+    b.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true})); await wait(300);
+    return { before, after: state.currentView, active: (document.querySelector('.quick-link.active')||{}).dataset ? document.querySelector('.quick-link.active').dataset.view : null };
+  })()`, DEV_INIT);
+  if (healthy(r2) && r2.result) {
+    want(r2.result.before === 'favorites' && r2.result.after === 'search' && r2.result.active === 'search', '在收藏页提交搜索 → 自动切回搜索视图', r2.result);
+  }
   want(s.corrupt === 'recent7', '损坏 music_smart_rule 回落 recent7', s.corrupt);
 }
 
@@ -2186,6 +2198,28 @@ async function testSyncCache() {
   want(/导入完成/.test(s.toastImport), '导入后 toast 显示结果', s.toastImport);
   want(s.cacheBarVisible === true && /缓存/.test(s.cacheLabel), '下载记录视图显示缓存工具条与大小', s.cacheLabel);
   want(/已清理/.test(s.toastCache), '清理缓存后 toast 提示', s.toastCache);
+  // 一键清空：数据管理区 + 每类按钮 + 确认后调 /api/v1/clear
+  const r3 = await runAsync('cleardata', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    await fetch('/api/favorites/add', { method:'POST', headers:{'Content-Type':'application/json','X-Device-Id':${JSON.stringify(FIXED_DEV)}}, body: JSON.stringify({ song_id:'bilibili_BVclr1', title:'x' }) });
+    document.getElementById('settingsBtn').click(); await wait(300);
+    const btns = [...document.querySelectorAll('#dataMgmtSection [data-clear]')].map(b => b.getAttribute('data-clear'));
+    window.confirm = () => false;
+    const before = (await (await fetch('/api/favorites', { headers:{'X-Device-Id':${JSON.stringify(FIXED_DEV)}} })).json()).favorites.length;
+    document.querySelector('[data-clear=\"favorites\"]').click(); await wait(300);
+    const mid = (await (await fetch('/api/favorites', { headers:{'X-Device-Id':${JSON.stringify(FIXED_DEV)}} })).json()).favorites.length;
+    window.confirm = () => true;
+    document.querySelector('[data-clear=\"favorites\"]').click(); await wait(700);
+    const after = (await (await fetch('/api/favorites', { headers:{'X-Device-Id':${JSON.stringify(FIXED_DEV)}} })).json()).favorites.length;
+    return { btns, before, mid, after, toast: document.getElementById('toast').textContent, aria: [...document.querySelectorAll('#dataMgmtSection [data-clear]')].every(b => (b.getAttribute('aria-label')||'').length > 0) };
+  })()`, DEV_INIT);
+  if (healthy(r3) && r3.result) {
+    const c = r3.result;
+    want(['favorites','playlists','history','notes','tags','all'].every(k => c.btns.includes(k)), '数据管理区有六类清空按钮', c.btns);
+    want(c.aria === true, '清空按钮都有 aria-label', c.aria);
+    want(c.before >= 1 && c.mid === c.before, '取消确认 → 不清空', { before: c.before, mid: c.mid });
+    want(c.after === 0 && /已清空/.test(c.toast), '确认后清空收藏并提示', { after: c.after, toast: c.toast });
+  }
 }
 
 // =====================================================================
