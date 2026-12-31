@@ -106,7 +106,7 @@ jobs:
         run: |
           mkdir -p deb/DEBIAN deb/usr/local/bin
           cp -r dist/MusicAggregator/* deb/usr/local/bin/
-          printf 'Package: musicaggregator\nVersion: 2.0.0\nSection: sound\nPriority: optional\nArchitecture: amd64\nDepends: libasound2\nMaintainer: Fisher <fisher@localhost>\nDescription: 音乐聚合播放器桌面版\n 本地自托管的音乐聚合播放器。\n' > deb/DEBIAN/control
+          printf 'Package: musicaggregator\nVersion: 2.0.1\nSection: sound\nPriority: optional\nArchitecture: amd64\nDepends: libasound2\nMaintainer: Fisher <fisher@localhost>\nDescription: 音乐聚合播放器桌面版\n 本地自托管的音乐聚合播放器。\n' > deb/DEBIAN/control
           printf '#!/bin/sh\nexec /usr/local/bin/MusicAggregator/MusicAggregator "$@"\n' > deb/usr/local/bin/musicaggregator
           chmod +x deb/usr/local/bin/musicaggregator
           dpkg-deb --build deb MusicAggregator-linux-x64.deb
