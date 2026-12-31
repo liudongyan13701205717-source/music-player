@@ -73,11 +73,18 @@ async function testInit() {
     const missing = ids.filter(id => !document.getElementById(id));
     const btnPlay = document.getElementById('btnPlay');
     const modeBtn = document.getElementById('btnMode');
+    // 布局 token 必须真正解析出来：曾因 CSS 注释里 --primary-*/ 提前闭合注释吞掉 :root 整块，
+    // 所有 fixed 区域塌陷（播放条 1px、侧栏 135px）而 DOM/行为测试全绿。
+    const cs = getComputedStyle(document.documentElement);
+    const tok = {}; ['--topbar-h','--sidebar-w','--playerbar-h'].forEach(v => { tok[v] = cs.getPropertyValue(v).trim(); });
+    const rect = id => { const e = document.getElementById(id); if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)]; };
+    const rootRules = [...document.styleSheets[0].cssRules].filter(x => x.selectorText && /(^|,)\\s*:root/.test(x.selectorText)).length;
     return { jsStarted: window.__JS_STARTED,
              playHasUse: !!(btnPlay && btnPlay.querySelector('use')),
              playLabel: btnPlay ? (btnPlay.getAttribute('aria-label') || '') : '',
              modeLabel: modeBtn ? (modeBtn.getAttribute('aria-label') || '') : '',
-             volume: a.volume, missing };
+             volume: a.volume, missing, tok, rootRules, innerH: window.innerHeight,
+             topbar: rect('topbar'), sidebar: rect('sidebar'), playerBar: rect('playerBar'), main: rect('mainContent') };
   })()`);
   if (!healthy(r) || !r.result) return;
   const s = r.result;
@@ -87,6 +94,13 @@ async function testInit() {
   want(Math.abs(s.volume - 0.8) < 1e-6, '默认音量 0.8 已应用（初始化末尾）', s.volume);
   want(s.missing.length === 0, '播放器/搜索/新骨架关键控件齐全', s.missing);
   want(s.modeLabel.length > 0, '播放模式按钮有 aria-label', s.modeLabel);
+  // 布局回归（量尺寸，不只查存在）：token 解析 + 三块区域几何正确
+  want(s.rootRules > 0, 'CSS 里 :root 规则真实解析（未被坏注释吞掉）', s.rootRules);
+  want(s.tok['--topbar-h'] === '56px' && s.tok['--sidebar-w'] === '220px' && s.tok['--playerbar-h'] === '88px', '布局 token 解析为 56/220/88', s.tok);
+  want(s.topbar && s.topbar[3] === 56 && s.topbar[2] > 500, '顶栏全宽 56px', s.topbar);
+  want(s.sidebar && s.sidebar[2] === 220 && s.sidebar[1] === 56, '侧栏 220px、紧贴顶栏下方', s.sidebar);
+  want(s.playerBar && s.playerBar[3] === 88 && s.playerBar[1] > 300 && (s.playerBar[1] + s.playerBar[3]) >= s.innerH - 2, '播放条 88px 且贴底（不被压扁成 1px）', s.playerBar);
+  want(s.main && s.main[0] === 220 && s.main[1] === 56 && s.main[3] > 300, '内容区从侧栏右侧、顶栏下方开始且高度正常', s.main);
 }
 
 // =====================================================================

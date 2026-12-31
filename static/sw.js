@@ -1,7 +1,6 @@
-const CACHE_NAME = 'music-aggregator-v1';
+const CACHE_NAME = 'music-aggregator-v3';
 const PRECACHE = [
   '/static/manifest.webmanifest',
-  '/static/css/style.css',
   '/static/js/qrcode.min.js'
 ];
 
@@ -25,19 +24,17 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== location.origin) return;
   if (url.pathname === '/api/' || url.pathname.startsWith('/api/')) return;
 
-  // 静态资源：缓存优先，后台更新
+  // 静态资源：网络优先（旧 CSS/JS 配新 HTML 会错版），失败才回退缓存。
+  // 版本更替靠 CACHE_NAME 晋级清旧缓存；CSS/JS 永远拿最新。
   if (url.pathname.startsWith('/static/')) {
     event.respondWith(
-      caches.match(event.request).then((cached) => {
-        if (cached) return cached;
-        return fetch(event.request).then((resp) => {
-          if (resp.ok) {
-            const clone = resp.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          }
-          return resp;
-        });
-      })
+      fetch(event.request).then((resp) => {
+        if (resp.ok) {
+          const clone = resp.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
+        return resp;
+      }).catch(() => caches.match(event.request))
     );
     return;
   }
