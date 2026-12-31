@@ -293,7 +293,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       saveSearchHistory(q);
       state._searched = true;
       state.searchResults = [];
-      document.getElementById('songList').innerHTML = '<div class="empty-state"><span class="icon">🔍</span><p>正在搜索并过滤不可播放歌曲...</p><p style="font-size:12px;color:var(--text-dim);margin-top:6px">首次搜索会慢一点，后续同类结果会走缓存</p></div>';
+      document.getElementById('songList').innerHTML = '<div class="empty-state"><svg class="ic empty-ic pulse"><use href="#i-search"/></svg><p>正在搜索并过滤不可播放歌曲...</p><p style="font-size:12px;color:var(--text-dim);margin-top:6px">首次搜索会慢一点，后续同类结果会走缓存</p></div>';
       apiFetch(API + '/search?q=' + encodeURIComponent(q) + '&limit=20').then(r => {
         if (r._blocked) {
           return null;
@@ -1143,7 +1143,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
         var top = d.top || [], recent = d.recent || [];
         var statsHtml = renderMyStatsCards(d);
         if (top.length === 0 && recent.length === 0) {
-          songList.innerHTML = statsHtml + '<div class="empty-state"><span class="icon">🎧</span><p>还没有播放记录<br>播放歌曲后，这里会出现你的常听榜单和最近播放</p></div>';
+          songList.innerHTML = statsHtml + '<div class="empty-state"><svg class="ic empty-ic"><use href="#i-headphones"/></svg><p>还没有播放记录<br>播放歌曲后，这里会出现你的常听榜单和最近播放</p></div>';
           return;
         }
         state.myMusicList = top.concat(recent);
@@ -1240,13 +1240,13 @@ window.__APP_VERSION = "20260606-commercial-polish";
       var label = document.getElementById('multiSelectLabel');
       var icon = document.getElementById('multiSelectIcon');
       if (state.multiSelectMode) {
-        icon.textContent = '★';
+        icon.innerHTML = '<svg class="ic"><use href="#i-check-box"/></svg>';
         label.textContent = '多选中 (' + state.multiSelectSongs.length + ')';
       } else {
         // 鍏抽棴澶氶€夋ā寮忔椂鑷姩清空娈嬬暀锛岄伩鍏嶄笅娆℃墦寮€杩樺甫鏃ч€夋嫨
         state.multiSelectSongs = [];
         saveMultiSelectSongs();
-        icon.textContent = '★';
+        icon.innerHTML = '<svg class="ic"><use href="#i-check-box-outline"/></svg>';
         label.textContent = '多选下载';
       }
       renderSongs(getCurrentSongs());
@@ -1810,7 +1810,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
           renderSongs(state.searchResults);
         } else {
           // 从未搜索过或搜索结果被清空，显示空状态
-          songList.innerHTML = '<div class="empty-state"><span class="icon">🔍</span><p>输入关键词搜索歌曲</p></div>'
+          songList.innerHTML = '<div class="empty-state"><svg class="ic empty-ic"><use href="#i-search"/></svg><p>输入关键词搜索歌曲</p></div>'
           ;
         }
       }

@@ -7,7 +7,7 @@
   <title>音乐聚合播放器</title>
   <link rel="manifest" href="/static/manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-  <link rel="stylesheet" href="/static/css/style.css?v=20261231c">
+  <link rel="stylesheet" href="/static/css/style.css?v=20261231d">
   <script src="/static/js/qrcode.min.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
@@ -50,6 +50,17 @@
     <symbol id="i-info" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></symbol>
     <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 7l7 8H5z"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 17l-7-8h14z"/></symbol>
+    <symbol id="i-queue-music" viewBox="0 0 24 24"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zm0 4H3v2h6v-2H15zM15 4v2h3v10c0 1.1-.9 2-2 2s-2-.9-2-2V8H3v10c0 1.1.9 2 2 2h11c2.21 0 4-1.79 4-4V4h-5z"/></symbol>
+    <symbol id="i-pip" viewBox="0 0 24 24"><path d="M19 11h-8v6h8v-6zm2-8H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14z"/></symbol>
+    <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z"/></symbol>
+    <symbol id="i-view-module" viewBox="0 0 24 24"><path d="M4 11h5V5H4v6zm0 8h5v-6H4v6zm7 0h5v-6h-5v6zm7 0h5v-6h-5v6zm-7-8h5V5h-5v6zm7-6v6h5V5h-5z"/></symbol>
+    <symbol id="i-view-list" viewBox="0 0 24 24"><path d="M4 14h4v-4H4v4zm0 6h4v-4H4v4zm0-12h4V4H4v4zm6 6h10v-4H10v4zm0 6h10v-4H10v4zM10 4v4h10V4H10z"/></symbol>
+    <symbol id="i-headphones" viewBox="0 0 24 24"><path d="M12 3c-4.97 0-9 4.03-9 9v7c0 1.1.9 2 2 2h4v-8H5v-1c0-3.87 3.13-7 7-7s7 3.13 7 7v1h-4v8h4c1.1 0 2-.9 2-2v-7c0-4.97-4.03-9-9-9z"/></symbol>
+    <symbol id="i-check-box-outline" viewBox="0 0 24 24"><path d="M19 5v14H5V5h14zm0-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-8.99 13.5L16 10.9l-1.41-1.42-3.58 3.58-1.77-1.77L7.83 12.7l3.18 3.8z"/></symbol>
+    <symbol id="i-check-box" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-8.99 13.5L16 10.9l-1.41-1.42-3.58 3.58-1.77-1.77L7.83 12.7l3.18 3.8z"/></symbol>
+    <symbol id="i-lyrics" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></symbol>
+    <symbol id="i-ab-loop" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zM12 13v-1h-1l-1 .5v.5h1.5v3H11v-3h1z"/></symbol>
+    <symbol id="i-speed" viewBox="0 0 24 24"><path d="M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.57 6.78l1.85-1.23A10 10 0 0 0 3.07 18h17.86a10 10 0 0 0-.55-9.43zM13 3l3.5 3.5-3.5 3.5V3z"/></symbol>
   </svg>
 
   <!-- 顶栏：菜单 + logo + 搜索 + 设置 -->
@@ -114,10 +125,10 @@
       <h1 class="section-title" id="sectionTitle">搜索结果</h1>
       <div class="view-head-actions">
         <button id="viewToggleGrid" class="icon-btn" aria-label="切换为网格视图" title="切换为网格视图">
-          <svg class="ic"><use href="#i-grid"/></svg>
+          <svg class="ic"><use href="#i-view-module"/></svg>
         </button>
         <button id="multiSelectToggle" class="ms-toggle" onclick="toggleMultiSelect()">
-          <span id="multiSelectIcon">☐</span> <span id="multiSelectLabel">多选下载</span>
+          <span id="multiSelectIcon" class="ms-icon"><svg class="ic"><use href="#i-check-box-outline"/></svg></span> <span id="multiSelectLabel">多选下载</span>
         </button>
       </div>
     </div>
@@ -180,9 +191,9 @@
           <input class="volume-slider" type="range" id="volumeSlider" min="0" max="100" value="80" />
         </div>
         <button class="icon-btn" id="moreBtn" aria-label="更多控制" title="更多控制"><svg class="ic"><use href="#i-more"/></svg></button>
-        <button class="icon-btn" id="queueBtn" aria-label="播放队列" title="播放队列"><svg class="ic"><use href="#i-list"/></svg></button>
-        <button class="icon-btn" id="miniToggle" aria-label="迷你模式" title="迷你模式"><svg class="ic"><use href="#i-minimize"/></svg></button>
-        <button class="icon-btn" id="npExpand" aria-label="正在播放" title="正在播放"><svg class="ic"><use href="#i-expand"/></svg></button>
+        <button class="icon-btn" id="queueBtn" aria-label="播放队列" title="播放队列"><svg class="ic"><use href="#i-queue-music"/></svg></button>
+        <button class="icon-btn" id="miniToggle" aria-label="迷你模式" title="迷你模式"><svg class="ic"><use href="#i-pip"/></svg></button>
+        <button class="icon-btn" id="npExpand" aria-label="正在播放" title="正在播放"><svg class="ic"><use href="#i-chevron-up"/></svg></button>
       </div>
     </div>
     <!-- 层2：音乐可视化（点击封面切换） -->
@@ -324,7 +335,7 @@
   <!-- 通知 -->
   <div class="toast" id="toast"></div>
   <audio id="audio" preload="auto" playsinline></audio>
-  <script src="/static/js/app.v8.js?v=20261231a"></script>
+  <script src="/static/js/app.v8.js?v=20261231b"></script>
   <script src="/static/js/ui.v2.js"></script>
 </body>
 </html>

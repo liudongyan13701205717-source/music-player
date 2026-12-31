@@ -437,7 +437,12 @@ img { display: block; }
   color: var(--text-dim);
 }
 .empty-state .icon { font-size: 44px; margin-bottom: 12px; display: block; }
+.empty-state .empty-ic { width: 44px; height: 44px; margin: 0 auto 12px; display: block; color: var(--text-dim); opacity: 0.9; }
+.empty-state .empty-ic.pulse { animation: empty-pulse 1.6s ease-in-out infinite; }
+@keyframes empty-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.95; } }
 .empty-state p { font-size: var(--fs-14); }
+.ms-icon { display: inline-flex; align-items: center; }
+.ms-icon .ic { width: 16px; height: 16px; }
 
 /* 歌词行（JS 注入） */
 .lyric-line {

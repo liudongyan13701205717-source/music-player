@@ -197,7 +197,7 @@
     var btn = document.getElementById('viewToggleGrid');
     if (btn) {
       var use = btn.querySelector('use');
-      if (use) use.setAttribute('href', on ? '#i-list' : '#i-grid');
+      if (use) use.setAttribute('href', on ? '#i-view-list' : '#i-view-module');
       btn.setAttribute('aria-label', on ? '切换为列表视图' : '切换为网格视图');
       btn.setAttribute('title', on ? '切换为列表视图' : '切换为网格视图');
     }
