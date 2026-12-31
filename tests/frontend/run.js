@@ -1420,6 +1420,123 @@ async function testMini() {
 }
 
 // =====================================================================
+// 25. mobile 375px 移动端（硬性验收：无横向滚动 / 抽屉导航 / 全屏正在播放 / 触达 ≥44px）
+//     运行时设 CDP_VW/CDP_VH → cdp.js 发 Emulation.setDeviceMetricsOverride(375x667, mobile)
+// =====================================================================
+async function testMobile() {
+  group('mobile 375px 移动端');
+  process.env.CDP_VW = '375'; process.env.CDP_VH = '667';
+  try {
+    // ① 五视图无横向滚动 + 抽屉导航 + 播放条自身无溢出 + 触达目标
+    const r = await runAsync('mobile-views', `(async () => {
+      const wait = ms => new Promise(r2 => setTimeout(r2, ms));
+      const out = { views: {} };
+      for (const v of ['search','favorites','mymusic','playlists','recommend']) {
+        document.querySelector('.quick-link[data-view="' + v + '"]').click();
+        await wait(900);
+        out.views[v] = document.documentElement.scrollWidth;
+      }
+      out.vw = window.innerWidth;
+      // 抽屉：#menuBtn 可见 → 点击 → #sidebar.open
+      const menuBtn = document.getElementById('menuBtn');
+      const mbR = menuBtn ? menuBtn.getBoundingClientRect() : null;
+      out.menuBtnVisible = !!(mbR && mbR.width > 0 && mbR.height > 0);
+      out.menuBtnAria = menuBtn ? (menuBtn.getAttribute('aria-label') || '') : '';
+      if (menuBtn) menuBtn.click();
+      await wait(80);
+      const sb = document.getElementById('sidebar');
+      out.drawerOpen = sb.classList.contains('open');
+      const ql = sb.querySelector('.quick-link[data-view="search"]');
+      out.linkH = ql ? Math.round(ql.getBoundingClientRect().height) : 0;
+      out.sbVisible = sb.classList.contains('open');
+      // 抽屉内点导航 → 自动收起（且视图已切换）
+      sb.querySelector('.quick-link[data-view="favorites"]').click();
+      await wait(80);
+      out.drawerClosedAfterNav = !sb.classList.contains('open');
+      const active = document.querySelector('.quick-link.active');
+      out.activeAfterNav = active ? active.dataset.view : null;
+      // 播放条自身无横向溢出
+      const bar = document.getElementById('playerBar');
+      out.bar = { sw: bar.scrollWidth, cw: bar.clientWidth };
+      out.pageW = document.documentElement.scrollWidth;
+      return out;
+    })()`);
+    if (!healthy(r) || !r.result) return;
+    const s = r.result;
+    want(s.vw === 375, 'CDP 视口已切到 375px', { vw: s.vw });
+    for (const v of ['search','favorites','mymusic','playlists','recommend']) {
+      const w = s.views[v];
+      want(typeof w === 'number' && w <= 375, '视图 ' + v + '：375px 无横向滚动 (scrollWidth=' + w + ')', w);
+    }
+    want(s.menuBtnVisible === true, '#menuBtn 在 375px 下可见', s.menuBtnVisible);
+    want(s.menuBtnAria.length > 0, '#menuBtn 有 aria-label', s.menuBtnAria);
+    want(s.drawerOpen === true, '点击 #menuBtn → #sidebar.open（抽屉滑出）', s.drawerOpen);
+    want(s.linkH >= 44, '.quick-link 高度 ≥ 44px（实测 ' + s.linkH + '）', s.linkH);
+    want(s.drawerClosedAfterNav === true, '抽屉内点 .quick-link 后自动收起', s.drawerClosedAfterNav);
+    want(s.activeAfterNav === 'favorites', '收起后导航高亮已切换到 favorites', s.activeAfterNav);
+    want(s.bar.sw <= s.bar.cw, '#playerBar 自身无横向溢出 (scrollWidth=' + s.bar.sw + ' ≤ clientWidth=' + s.bar.cw + ')', s.bar);
+    want(s.pageW <= 375, '导航交互后整页仍无横向滚动 (scrollWidth=' + s.pageW + ')', s.pageW);
+
+    // ② #npExpand → 全屏正在播放页
+    const r2 = await runAsync('mobile-npsheet', `(() => {
+      const out = {};
+      window.state.queue = [{ id: 'bilibili_BV1x', _bvid: 'BV1x', platform: 'bilibili',
+        title: '夜曲', artist: '某UP主', duration: 226, cover_url: '' }];
+      window.state.currentIndex = 0;
+      const btn = document.getElementById('npExpand');
+      btn.click();
+      const sheet = document.getElementById('npSheet');
+      out.exists = !!sheet;
+      if (!sheet) return out;
+      out.open = !sheet.hasAttribute('hidden');
+      const t = sheet.querySelector('#npTitle');
+      out.hasTitle = !!t;
+      out.titleText = t ? t.textContent : '';
+      out.hasArtist = !!sheet.querySelector('#npArtist');
+      out.hasCover = !!sheet.querySelector('#npCover');
+      out.hasLyrics = !!sheet.querySelector('#npLyrics');
+      out.pageW = document.documentElement.scrollWidth;
+      const closeBtn = sheet.querySelector('[data-np-close]');
+      out.hasClose = !!closeBtn;
+      if (closeBtn) closeBtn.click();
+      out.closed = sheet.hasAttribute('hidden');
+      return out;
+    })()`);
+    if (!healthy(r2) || !r2.result) return;
+    const n = r2.result;
+    want(n.exists === true, '#npSheet 骨架存在', n.exists);
+    if (!n.exists) return;
+    want(n.open === true, '点击 #npExpand → #npSheet 可见', n.open);
+    want(n.hasTitle === true && /夜曲/.test(n.titleText), '#npSheet 含 #npTitle 且已填当前曲名', { hasTitle: n.hasTitle, titleText: n.titleText });
+    want(n.hasArtist === true, '#npSheet 含 #npArtist', n.hasArtist);
+    want(n.hasCover === true, '#npSheet 含 #npCover', n.hasCover);
+    want(n.hasLyrics === true, '#npSheet 含 #npLyrics 歌词容器', n.hasLyrics);
+    want(n.pageW <= 375, '#npSheet 打开时无横向滚动 (scrollWidth=' + n.pageW + ')', n.pageW);
+    want(n.hasClose === true && n.closed === true, '#npSheet 关闭按钮存在且可关闭', { hasClose: n.hasClose, closed: n.closed });
+
+    // ③ 卡片触达高度：渲染 3 张卡，每张 ≥ 44px
+    const songs = [
+      { id: 'bilibili_BVa', _bvid: 'BVa', platform: 'bilibili', title: '测试曲目一', artist: '甲', duration: 180, cover_url: '' },
+      { id: 'bilibili_BVb', _bvid: 'BVb', platform: 'bilibili', title: '测试曲目二', artist: '乙', duration: 180, cover_url: '' },
+      { id: 'bilibili_BVc', _bvid: 'BVc', platform: 'bilibili', title: '测试曲目三', artist: '丙', duration: 180, cover_url: '' },
+    ];
+    const r3 = await runAsync('mobile-cards', `(() => {
+      renderSongs(${JSON.stringify(songs)});
+      const cards = [...document.querySelectorAll('#songList .song-card')];
+      return { count: cards.length,
+               heights: cards.map(c => Math.round(c.getBoundingClientRect().height)) };
+    })()`);
+    if (!healthy(r3) || !r3.result) return;
+    const c = r3.result;
+    want(c.count === 3, '3 张卡片已渲染', c.count);
+    const short = (c.heights || []).filter(h => h < 44);
+    want(c.count === 3 && short.length === 0, '每张卡片盒高度 ≥ 44px（实测 ' + (c.heights || []).join('/') + '）', c.heights);
+  } finally {
+    delete process.env.CDP_VW; delete process.env.CDP_VH;   // 不影响其他分组
+  }
+}
+
+// =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
@@ -1429,7 +1546,7 @@ const tests = { init: testInit, player: testPlayerControls, accent: testAccent, 
                 'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,
                 songmenu: testSongMenu, gridlist: testGridList, queue: testQueue, playlatch: testPlayLatch,
                 continue: testContinue, kbd: testKbd,
-                sleep: testSleep, mini: testMini };
+                sleep: testSleep, mini: testMini, mobile: testMobile };
 const selected = Object.keys(tests).filter(k => !ONLYS.length || ONLYS.some(o => k.includes(o)));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLYS.join(' ')); process.exit(2); }
 

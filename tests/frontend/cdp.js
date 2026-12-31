@@ -86,7 +86,16 @@ function cleanup() {
 
   await send('Runtime.enable');
   await send('Page.enable');
-  await send('Emulation.setDeviceMetricsOverride', { width: VIEWPORT.width, height: VIEWPORT.height, deviceScaleFactor: 1, mobile: false });
+  // 移动端视口：设 CDP_VW（可选 CDP_VH，默认 667）→ 覆写为移动设备指标（供 375px 组）
+  if (process.env.CDP_VW) {
+    await send('Emulation.setDeviceMetricsOverride', {
+      width: +process.env.CDP_VW,
+      height: (process.env.CDP_VH ? +process.env.CDP_VH : 667),
+      deviceScaleFactor: 2, mobile: true,
+    });
+  } else {
+    await send('Emulation.setDeviceMetricsOverride', { width: VIEWPORT.width, height: VIEWPORT.height, deviceScaleFactor: 1, mobile: false });
+  }
   // 可选：在页面任何脚本之前执行的注入脚本（文件），用于架设拦截/桩
   if (process.env.CDP_INIT_JS_FILE) {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: fs.readFileSync(process.env.CDP_INIT_JS_FILE, 'utf8') });

@@ -996,15 +996,212 @@ img { display: block; }
 }
 .modal-title { font-size: var(--fs-16); font-weight: 600; margin-bottom: 16px; }
 
-/* ============ 窄窗口降级（完整移动端适配在后续任务） ============ */
+/* ============ 移动端全屏「正在播放」页（#npExpand 打开，ui.v2.js 填充） ============ */
+#npSheet {
+  position: fixed;
+  inset: 0;
+  z-index: 980;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 20px calc(20px + env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+}
+#npSheet[hidden] { display: none; }
+#npSheet .np-sheet-close {
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  right: 10px;
+}
+#npSheet .np-cover {
+  width: min(64vw, 280px);
+  aspect-ratio: 1 / 1;
+  border-radius: var(--radius-card);
+  object-fit: cover;
+  background: var(--input-bg);
+  margin-top: 44px;
+  flex-shrink: 0;
+}
+#npSheet .np-meta {
+  width: 100%;
+  max-width: 420px;
+  text-align: center;
+  flex-shrink: 0;
+}
+#npSheet .np-title {
+  font-size: var(--fs-20);
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#npSheet .np-artist {
+  font-size: var(--fs-14);
+  color: var(--text-dim);
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#npSheet .np-lyrics {
+  flex: 1;
+  width: 100%;
+  max-width: 420px;
+  overflow-y: auto;
+  text-align: center;
+  font-size: var(--fs-14);
+  line-height: 2;
+  color: var(--text-dim);
+  min-height: 60px;
+}
+#npSheet .np-lyrics .lyric-line { padding: 2px 0; }
+#npSheet .np-lyrics .lyric-active { color: var(--accent); }
+
+/* 移动端抽屉遮罩：仅 <768px 启用（桌面 display:none，绝不产生点击死区） */
+#drawerBackdrop { display: none; }
+
+/* ============ 窄窗口降级（<768px 移动端适配） ============ */
 @media (max-width: 767px) {
-  #sidebar { display: none; }
-  #mainContent { left: 0; }
-  #menuBtn[hidden] { display: flex; }
-  .now-playing { width: 180px; }
-  .volume-row { display: none; }
-  /* 队列面板：窄屏改为全宽滑出（仍从右侧，不产生横向滚动） */
+  /* ---- 布局变量：播放条改为三行堆叠，加高 ---- */
+  :root {
+    --playerbar-h: 150px;
+  }
+
+  /* ---- 抽屉遮罩 ---- */
+  #drawerBackdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 690;
+    background: rgba(0, 0, 0, 0.45);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease;
+  }
+  #drawerBackdrop.show { opacity: 1; pointer-events: auto; }
+
+  /* ---- 侧栏 → 左侧抽屉（off-canvas，#sidebar.open 滑入） ---- */
+  #sidebar {
+    display: block;
+    top: var(--topbar-h);
+    bottom: var(--playerbar-h);
+    left: 0;
+    width: min(78vw, 280px);
+    padding: 12px 10px;
+    transform: translateX(-100%);
+    transition: transform 0.25s ease;
+    box-shadow: 8px 0 24px rgba(0, 0, 0, 0.35);
+    z-index: 700;
+  }
+  #sidebar.open { transform: translateX(0); }
+  .quick-link { height: 48px; }   /* 触屏触达 ≥44px */
+
+  /* ---- 顶栏收缩：Logo 变小、搜索占满、去掉多余间距 ---- */
+  #topbar { gap: 8px; padding: 0 8px; }
+  #topbar .logo { min-width: 0; font-size: var(--fs-14); }
+  .search-wrap { max-width: none; }
+  .search-box { height: 44px; }         /* 触屏触达 ≥44px */
+  #menuBtn[hidden] { display: flex; }   /* 桌面隐藏的汉堡按钮在移动端显示（hidden 属性保留） */
+  .volume-row { display: none; }        /* 播放条音量滑杆在移动端收进「更多」面板 */
+
+  /* ---- 主内容：占满全宽，收紧内边距 ---- */
+  #mainContent { left: 0; padding: 14px 12px; }
+
+  /* ---- 视图头：不换行溢出省略，触达 ≥44px ---- */
+  .view-head { gap: 8px; margin-bottom: 12px; }
+  .section-title {
+    font-size: var(--fs-16);
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .view-head-actions { flex-shrink: 0; gap: 6px; }
+  .ms-toggle { height: 44px; }
+
+  /* ---- 继续听行：chips 换行（默认已 wrap，收紧标题） ---- */
+  .continue-chip { max-width: 200px; }
+
+  /* ---- 歌曲卡片：行内按钮触达 ≥44px ---- */
+  .action-btn { height: 44px; }
+  .song-menu-btn { width: 44px; height: 44px; }
+  .song-menu-btn .ic { width: 18px; height: 18px; }
+  .menu-item { min-height: 44px; }
+
+  /* ---- 播放条：纵向堆叠（正在播放 / 进度 / 控件），无横向溢出 ---- */
+  #playerBar .player-panel {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 4px;
+    padding: 6px 10px;
+  }
+  .now-playing { width: auto; flex: 1; min-width: 0; gap: 10px; }
+  .now-cover { width: 40px; height: 40px; }
+  .eq-bars { display: none; }
+  .progress-section { flex: none; width: 100%; }
+  .time-display { margin-top: 0; }
+  .controls-row { flex: none; flex-wrap: wrap; justify-content: center; gap: 2px; }
+  .btn-play { width: 48px; height: 48px; margin: 0 2px; }
+  /* 触屏滑块：加高视觉与触点（轨道仍是 4px） */
+  .progress-bar, .volume-slider { height: 28px; }
+  .progress-bar::-webkit-slider-thumb, .volume-slider::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; }
+  .progress-bar::-moz-range-thumb, .volume-slider::-moz-range-thumb { width: 20px; height: 20px; }
+  /* 可视化层堆叠：封面行 + 画布 + 进度（150px 内不裁切） */
+  .viz-canvas { height: 50px; }
+
+  /* ---- 下载工具条控件触达 ≥44px ---- */
+  .dl-filter, .dl-clear { height: 44px; }
+
+  /* ---- 迷你模式与移动端并存：恢复单行，控件可点 ---- */
+  #playerBar.compact { height: 60px; }
+  #playerBar.compact .player-panel { flex-direction: row; align-items: center; gap: 8px; padding: 0 10px; }
+  #playerBar.compact .btn-play { width: 40px; height: 40px; }
+  #playerBar.compact .controls-row { gap: 2px; margin-left: auto; }
+  #playerBar.compact .now-cover { width: 40px; height: 40px; }
+
+  /* ---- 底部动作面板：设置 / 播放更多 / 歌曲⋯ 统一 bottom sheet ---- */
+  .pop-settings, .pop-more {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+    max-width: 92vw;
+    margin: 0 auto;
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
+    max-height: 80vh;
+    overflow-y: auto;
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.4);
+    padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+  .song-menu.mobile {
+    top: auto !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100%;
+    max-width: 92vw;
+    margin: 0 auto;
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
+    max-height: 80vh;
+    overflow-y: auto;
+    padding: 10px 10px calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* ---- 队列面板：全宽滑出 ---- */
   .queue-panel { width: 100%; }
-  /* 迷你模式与窄屏并存：无横向滚动，控件保持可点 */
-  #playerBar.compact { height: 56px; }
+
+  /* ---- 歌词浮动面板 / 歌曲信息面板：避开播放条，全宽限宽 ---- */
+  #lyricsPanel, #songInfoPanel {
+    left: 12px !important;
+    right: 12px !important;
+    width: auto !important;
+    bottom: calc(var(--playerbar-h) + 12px) !important;
+    top: auto !important;
+    max-height: 40vh;
+  }
 }

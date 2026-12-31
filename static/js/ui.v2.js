@@ -37,18 +37,46 @@
     else openPop(popId);
   }
 
+  // 抽屉 / 全屏正在播放页（Task 7 移动端，函数定义在后，声明提前到委托处使用）
+  function closeDrawer() {
+    var sb = document.getElementById('sidebar');
+    if (sb) sb.classList.remove('open');
+    var bk = document.getElementById('drawerBackdrop');
+    if (bk) bk.classList.remove('show');
+  }
+  function isDrawerOpen() {
+    var sb = document.getElementById('sidebar');
+    return !!sb && sb.classList.contains('open');
+  }
+  function closeNpSheet() {
+    var sheet = document.getElementById('npSheet');
+    if (sheet) sheet.setAttribute('hidden', '');
+    if (_npSyncTimer) { clearInterval(_npSyncTimer); _npSyncTimer = null; }
+    // 打开时我们主动拉过歌词面板：关闭时把面板恢复到打开前的状态
+    if (!_npLyricsWasOpen && typeof window.toggleLyricsPanel === 'function') {
+      try { window.toggleLyricsPanel(false); } catch (e) {}
+    }
+    _npLyricsWasOpen = false;
+  }
+
   // 点击弹层 / 开关按钮之外的区域关闭所有弹层（含歌曲 ⋯ 菜单、队列面板）
   document.addEventListener('click', function (e) {
-    if (e.target && e.target.closest &&
-        e.target.closest('#settingsPop, #playerMorePop, #settingsBtn, #moreBtn, #songMenu, .song-menu-btn, #queueBtn, #queuePanel')) return;
+    if (!e.target || !e.target.closest) return;
+    if (e.target.closest('#drawerBackdrop')) { closeDrawer(); return; }
+    // 抽屉内点导航 → 视图切换的同时自动收起抽屉（内联 onclick 照常触发）
+    if (isDrawerOpen() && e.target.closest('#sidebar .quick-link[data-view]')) closeDrawer();
+    if (e.target.closest('#settingsPop, #playerMorePop, #settingsBtn, #moreBtn, #songMenu, .song-menu-btn, #queueBtn, #queuePanel, #npSheet, #npExpand')) return;
     closePops();
     closeSongMenu();
     closeQueue();
   });
 
-  // Escape 关闭
+  // Escape 关闭（含移动端抽屉与全屏正在播放页）
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') { closePops(); closeSongMenu(); closeQueue(); }
+    if (e.key === 'Escape') {
+      closePops(); closeSongMenu(); closeQueue();
+      closeDrawer(); closeNpSheet();
+    }
   });
 
   // A-B 控件（btnABLoop/btnSetA/btnSetB）点击时先展开更多弹层，
@@ -626,6 +654,81 @@
   var _miniToggleBtn = document.getElementById('miniToggle');
   if (_miniToggleBtn) _miniToggleBtn.addEventListener('click', toggleMini);
 
+  // ===== Task 7 移动端：抽屉导航 + 全屏正在播放页 =====
+  function openDrawer() {
+    var sb = document.getElementById('sidebar');
+    if (!sb) return;
+    sb.classList.add('open');
+    var bk = document.getElementById('drawerBackdrop');
+    if (bk) bk.classList.add('show');
+  }
+  function toggleDrawer() {
+    if (isDrawerOpen()) closeDrawer();
+    else openDrawer();
+  }
+
+  // #npLyrics 镜像 #lyricsContent（移动端克隆显示歌词）
+  function mirrorLyrics() {
+    var np = document.getElementById('npLyrics');
+    var src = document.getElementById('lyricsContent');
+    if (!np || !src) return;
+    np.innerHTML = src.innerHTML;
+  }
+
+  // 从当前播放状态填充封面/标题/歌手
+  function populateNpSheet() {
+    var st = window.state || {};
+    var song = (Array.isArray(st.queue) && typeof st.currentIndex === 'number' && st.currentIndex >= 0)
+      ? (st.queue[st.currentIndex] || null) : null;
+    var cover = document.getElementById('npCover');
+    var title = document.getElementById('npTitle');
+    var artist = document.getElementById('npArtist');
+    if (!cover || !title || !artist) return;
+    var fixed = song && song.cover_url ? String(song.cover_url) : '';
+    if (fixed && typeof window.fixCoverUrl === 'function') {
+      try { fixed = window.fixCoverUrl(fixed) || ''; } catch (e) { /* 保持原值 */ }
+    }
+    if (fixed) { cover.src = fixed; cover.style.display = ''; }
+    else { cover.removeAttribute('src'); cover.style.display = 'none'; }
+    title.textContent = song ? (song.title || '未知') : (document.getElementById('nowTitle') || { textContent: '未播放' }).textContent;
+    artist.textContent = song ? (song.artist || '—') : (document.getElementById('nowArtist') || { textContent: '—' }).textContent;
+  }
+
+  // 打开时若歌词面板未开则复用 app.v8.js 的 toggleLyricsPanel(true) 拉歌词，
+  // 内容异步到达后由轻量 interval 镜像进 #npLyrics（面板打开期间每 800ms 一次）
+  var _npSyncTimer = null;
+  var _npLyricsWasOpen = false;
+  function openNpSheet() {
+    var sheet = document.getElementById('npSheet');
+    if (!sheet) return;
+    populateNpSheet();
+    sheet.removeAttribute('hidden');
+    closeDrawer();
+    closePops();
+    closeSongMenu();
+    closeQueue();
+    var panel = document.getElementById('lyricsPanel');
+    _npLyricsWasOpen = !!panel && panel.style.display === 'block';
+    if (!_npLyricsWasOpen && typeof window.toggleLyricsPanel === 'function') {
+      try { window.toggleLyricsPanel(true); } catch (e) { /* 歌词拉取失败不阻塞面板 */ }
+    }
+    mirrorLyrics();   // 先镜像现有内容（异步歌词到达后由 interval 补上）
+    if (_npSyncTimer) clearInterval(_npSyncTimer);
+    _npSyncTimer = setInterval(function () {
+      var s2 = document.getElementById('npSheet');
+      if (!s2 || s2.hasAttribute('hidden')) { clearInterval(_npSyncTimer); _npSyncTimer = null; return; }
+      mirrorLyrics();
+    }, 800);
+  }
+
+  // 绑定：汉堡菜单 / 全屏播放页开关与关闭
+  var menuBtnEl = document.getElementById('menuBtn');
+  if (menuBtnEl) menuBtnEl.addEventListener('click', toggleDrawer);
+  var npExpandBtn = document.getElementById('npExpand');
+  if (npExpandBtn) npExpandBtn.addEventListener('click', openNpSheet);
+  var npCloseBtn = document.getElementById('npCloseBtn');
+  if (npCloseBtn) npCloseBtn.addEventListener('click', closeNpSheet);
+
   window.UIv2 = {
     toggleSettings: toggleSettings,
     openPop: openPop,
@@ -644,6 +747,11 @@
     applyBgBlur: applyBgBlur,
     initShortcuts: initShortcuts,
     toggleMini: toggleMini,
-    restoreMini: restoreMini
+    restoreMini: restoreMini,
+    toggleDrawer: toggleDrawer,
+    openDrawer: openDrawer,
+    closeDrawer: closeDrawer,
+    openNpSheet: openNpSheet,
+    closeNpSheet: closeNpSheet
   };
 })();

@@ -68,6 +68,9 @@
     </button>
   </header>
 
+  <!-- 移动端抽屉遮罩（<768px 显示；点击关闭抽屉） -->
+  <div id="drawerBackdrop" aria-hidden="true"></div>
+
   <!-- 侧栏：纯导航 -->
   <nav id="sidebar" aria-label="主导航">
     <div class="nav-group">
@@ -267,6 +270,19 @@
 
   <!-- F2 歌曲行内 ⋯ 菜单（菜单项由 ui.v2.js 按音源动态填充） -->
   <div class="popup song-menu" id="songMenu" hidden></div>
+
+  <!-- 移动端全屏「正在播放」页（#npExpand 打开 / 关闭按钮收起；内容由 ui.v2.js 填充） -->
+  <div id="npSheet" role="dialog" aria-label="正在播放" hidden>
+    <button class="icon-btn np-sheet-close" id="npCloseBtn" data-np-close aria-label="收起正在播放" title="收起">
+      <svg class="ic"><use href="#i-close"/></svg>
+    </button>
+    <img class="np-cover" id="npCover" src="" alt="封面" />
+    <div class="np-meta">
+      <div class="np-title" id="npTitle">未播放</div>
+      <div class="np-artist" id="npArtist">—</div>
+    </div>
+    <div class="np-lyrics" id="npLyrics" aria-label="歌词"></div>
+  </div>
 
   <!-- 歌词浮动面板 -->
   <div id="lyricsPanel" style="display:none;position:fixed;right:16px;bottom:110px;width:340px;max-height:55vh;overflow-y:auto;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;z-index:900;box-shadow:0 8px 30px rgba(0,0,0,0.35);">
