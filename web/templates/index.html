@@ -315,6 +315,15 @@
       </div>
       <div class="sched-note">导出文件包含收藏、歌单、播放记录；导入时同名的歌单会合并，已有的歌曲自动跳过。</div>
     </div>
+    <!-- 关于 / 更新检查（打包版没有 git，靠这里检查 GitHub Releases） -->
+    <div class="share-section" id="aboutSection">
+      <div class="pop-label">关于</div>
+      <div class="sched-row about-row">
+        <span id="appVersionLabel" class="about-version">音乐聚合播放器 · v—</span>
+        <button id="checkUpdateBtn" class="sched-btn" aria-label="检查更新" title="检查 GitHub 上是否有新版本"><svg class="ic"><use href="#i-download"/></svg><span>检查更新</span></button>
+      </div>
+      <div id="updateStatus" class="sched-note" aria-live="polite"></div>
+    </div>
     <!-- 一键清空：每类数据一个按钮，二次确认 -->
     <div class="share-section" id="dataMgmtSection">
       <div class="pop-label">数据管理</div>

@@ -1735,8 +1735,8 @@ async function testMobile() {
     want(n.hasClose === true && n.closed === true, '#npSheet 关闭按钮存在且可关闭', { hasClose: n.hasClose, closed: n.closed });
     want(n.lyricsKeptAfterEsc === true, '歌词面板开着且从未开过 npSheet：Escape 不误关歌词面板', n.lyricsKeptAfterEsc);
     want(n.sheetReopened === true && n.sheetClosedAgain === true, 'npSheet 可再次开合且正常关闭', { reopened: n.sheetReopened, closed: n.sheetClosedAgain });
-    want(n.lyricsKeptAfterSheet === true, 'npSheet 开合后歌词面板保持打开前状态（_npLyricsWasOpen 还原）', n.lyricsKeptAfterSheet);
-
+    want(n.lyricsKeptAfterSheet === true, 'npSheet 开合后歌词面板保持打开前状态（_npLyricsWasOpen 还原）', n.lyricsKeptAfterSheet);
+
     // ④ v2.0.1 手机减拥挤：播放条单行迷你条；点标题区展开全屏页；卡片不显示独立播放钮
     const r4 = await runAsync('mobile-mini', `(async () => {
       const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -2346,6 +2346,46 @@ async function testNotifLyrics() {
 }
 
 // =====================================================================
+// 关于 / 更新检查（打包版无 git，服务端代理 GitHub Releases）
+// =====================================================================
+async function testAboutUpdate() {
+  group('about 关于与更新');
+  const initJs = `
+    (() => {
+      const orig = window.fetch;
+      window.__vu = 0;
+      window.fetch = function(u, o) {
+        const url = String(u);
+        if (url.indexOf('/api/version/latest') !== -1) {
+          window.__vu++;
+          return Promise.resolve(new Response(JSON.stringify({ current: '2.0.0', latest: 'v2.1.0', has_update: true, url: 'https://github.com/x/releases/tag/v2.1.0', notes: '', checked: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return orig.apply(this, arguments);
+      };
+    })();
+  `;
+  const r = await runAsync('aboutupdate', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const out = {};
+    document.getElementById('settingsBtn').click(); await wait(300);
+    out.section = !!document.getElementById('aboutSection');
+    out.btn = !!document.getElementById('checkUpdateBtn') && (document.getElementById('checkUpdateBtn').getAttribute('aria-label') || '').length > 0;
+    out.versionLabel = document.getElementById('appVersionLabel').textContent;
+    await UIv2.checkForUpdate(true); await wait(300);
+    out.status = document.getElementById('updateStatus').textContent;
+    out.link = (document.querySelector('#updateStatus a') || {}).href || '';
+    out.calls = window.__vu;
+    return out;
+  })()`, initJs + DEV_INIT);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(s.section === true && s.btn === true, '设置弹层有「关于」区与「检查更新」按钮', s);
+  want(/v2\.0\.0/.test(s.versionLabel), '关于区显示当前版本号', s.versionLabel);
+  want(/v2\.1\.0/.test(s.status) && /github\.com/.test(s.link), '检查更新：有新版时显示版本与下载链接', { status: s.status, link: s.link });
+  want(s.calls >= 1, '检查更新调用了 /api/version/latest', s.calls);
+}
+
+// =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
@@ -2355,7 +2395,7 @@ const tests = { init: testInit, player: testPlayerControls, accent: testAccent, 
                 'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,
                 songmenu: testSongMenu, gridlist: testGridList, queue: testQueue, playlatch: testPlayLatch,
                 continue: testContinue, kbd: testKbd,
-                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons, share: testShare, viz3: testViz3, 'float-lyrics': testFloatLyrics, smart: testSmart, comments: testComments, 'sync-cache': testSyncCache, infinite: testInfiniteScroll, notiflrc: testNotifLyrics };
+                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons, share: testShare, viz3: testViz3, 'float-lyrics': testFloatLyrics, smart: testSmart, comments: testComments, 'sync-cache': testSyncCache, infinite: testInfiniteScroll, notiflrc: testNotifLyrics, about: testAboutUpdate };
 const selected = Object.keys(tests).filter(k => !ONLYS.length || ONLYS.some(o => k.includes(o)));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLYS.join(' ')); process.exit(2); }
 

@@ -1358,6 +1358,47 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initNotifLyrics); else initNotifLyrics();
 
+
+  // ===== 关于 / 更新检查（打包版无 git：服务端代理 GitHub Releases）=====
+  function _fmtVer(v) { var s = String(v || '').trim(); return s ? (s[0] === 'v' ? s : 'v' + s) : ''; }
+  function checkForUpdate(force) {
+    var st = document.getElementById('updateStatus');
+    var lab = document.getElementById('appVersionLabel');
+    var f = (typeof window.apiFetch === 'function') ? window.apiFetch : function (u) { return fetch(u); };
+    if (st) st.textContent = '正在检查更新…';
+    return f('/api/version/latest' + (force ? '?t=' + Date.now() : '')).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d || !d.checked) { if (st) st.textContent = '暂时无法检查更新（网络不通），稍后再试'; return d; }
+      if (lab) lab.textContent = '音乐聚合播放器 · ' + _fmtVer(d.current);
+      if (d.has_update) {
+        if (st) {
+          st.innerHTML = '';
+          var a = document.createElement('a'); a.href = d.url; a.target = '_blank'; a.rel = 'noopener';
+          a.textContent = '发现新版本 ' + _fmtVer(d.latest) + '，点击前往下载';
+          st.appendChild(a);
+        }
+        _toast('发现新版本 ' + _fmtVer(d.latest));
+      } else if (st) {
+        st.textContent = '已是最新版本（' + _fmtVer(d.latest || d.current) + '）';
+      }
+      return d;
+    }).catch(function () { if (st) st.textContent = '检查更新失败，请稍后再试'; return null; });
+  }
+  (function bindAbout() {
+    var btn = document.getElementById('checkUpdateBtn');
+    if (btn) btn.addEventListener('click', function () { checkForUpdate(true); });
+    // 打开设置弹层时静默显示当前版本（不打 GitHub，避免每次开设置都等网络）
+    var lab = document.getElementById('appVersionLabel');
+    var sb = document.getElementById('settingsBtn');
+    if (sb && lab) sb.addEventListener('click', function () {
+      if (/_v—|v—/.test(lab.textContent)) {
+        f0('/api/version/latest').then(function (r) { return r.json(); }).then(function (d) {
+          if (d && d.current) lab.textContent = '音乐聚合播放器 · ' + _fmtVer(d.current);
+        }).catch(function () {});
+      }
+    });
+    function f0(u) { return (typeof window.apiFetch === 'function') ? window.apiFetch(u) : fetch(u); }
+  })();
+
   window.UIv2 = {
     toggleSettings: toggleSettings,
     openPop: openPop,
@@ -1394,6 +1435,7 @@
     importData: importData,
     refreshCacheInfo: refreshCacheInfo,
     clearData: clearData,
-    initNotifLyrics: initNotifLyrics
+    initNotifLyrics: initNotifLyrics,
+    checkForUpdate: checkForUpdate
   };
 })();

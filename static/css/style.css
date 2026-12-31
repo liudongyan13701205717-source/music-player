@@ -1550,3 +1550,8 @@ select::-ms-expand { display: none; }
 .search-loading { display: inline-flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: var(--fs-13); }
 .search-loading .ic { width: 16px; height: 16px; }
 .search-retry { color: var(--accent); cursor: pointer; font-size: var(--fs-13); padding: 12px; }
+
+/* ===== 关于 / 更新 ===== */
+.about-row { align-items: center; }
+.about-version { flex: 1; font-size: var(--fs-13); color: var(--text-dim); white-space: nowrap; }
+#updateStatus a { color: var(--accent); text-decoration: underline; }
