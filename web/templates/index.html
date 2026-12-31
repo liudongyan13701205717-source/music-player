@@ -62,6 +62,7 @@
     <symbol id="i-check-box-outline" viewBox="0 0 24 24"><path d="M19 5v14H5V5h14zm0-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-8.99 13.5L16 10.9l-1.41-1.42-3.58 3.58-1.77-1.77L7.83 12.7l3.18 3.8z"/></symbol>
     <symbol id="i-check-box" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-8.99 13.5L16 10.9l-1.41-1.42-3.58 3.58-1.77-1.77L7.83 12.7l3.18 3.8z"/></symbol>
     <symbol id="i-lyrics" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></symbol>
+    <symbol id="i-float-lyrics" viewBox="0 0 24 24"><path d="M19 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 16H5V4h14v14zM7 7h10v2H7V7zm0 4h6v2H7v-2z"/></symbol>
     <symbol id="i-ab-loop" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zM12 13v-1h-1l-1 .5v.5h1.5v3H11v-3h1z"/></symbol>
     <symbol id="i-speed" viewBox="0 0 24 24"><path d="M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.57 6.78l1.85-1.23A10 10 0 0 0 3.07 18h17.86a10 10 0 0 0-.55-9.43zM13 3l3.5 3.5-3.5 3.5V3z"/></symbol>
     <symbol id="i-history" viewBox="0 0 24 24"><path d="M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></symbol>
@@ -303,6 +304,7 @@
       <button class="ctrl-btn" id="btnSpeed" aria-label="倍速播放" title="倍速播放"><svg class="ic"><use href="#i-speed"/></svg><span class="speed-val">1x</span></button>
       <button class="ctrl-btn" id="btnSleep" aria-label="睡眠定时器" title="睡眠定时器"><svg class="ic"><use href="#i-moon"/></svg></button>
       <button class="ctrl-btn" id="btnLyrics" aria-label="歌词" title="歌词"><svg class="ic"><use href="#i-lyrics"/></svg></button>
+      <button class="ctrl-btn" id="btnFloatLyrics" aria-label="悬浮歌词" title="悬浮歌词（可拖动）"><svg class="ic"><use href="#i-float-lyrics"/></svg></button>
       <button class="ctrl-btn" id="btnABLoop" aria-label="A-B 循环" title="A-B 循环"><svg class="ic"><use href="#i-ab-loop"/></svg></button>
     </div>
     <div id="abLoopBar" class="ab-loop-bar" style="display:none;">
@@ -357,6 +359,12 @@
       <button onclick="toggleLyricsPanel(false)" aria-label="关闭歌词" title="关闭歌词" style="background:transparent;border:none;color:var(--text-dim);cursor:pointer;font-size:1rem;padding:4px;display:inline-flex;align-items:center;"><svg class="ic" style="width:14px;height:14px;"><use href="#i-close"/></svg></button>
     </div>
     <div id="lyricsContent" style="font-size:0.85rem;line-height:1.9;color:var(--text-dim);">暂无歌词</div>
+  </div>
+  <!-- B-14 悬浮歌词：可拖动的小窗，显示当前对齐的歌词行（不是系统级桌面悬浮窗） -->
+  <div id="floatLyrics" hidden aria-live="polite">
+    <div id="floatLyricsHandle" title="拖动移动"><svg class="ic"><use href="#i-float-lyrics"/></svg><span>歌词</span></div>
+    <div id="floatLyricsText">—</div>
+    <button id="floatLyricsClose" aria-label="关闭悬浮歌词" title="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
   </div>
   <!-- B-8 歌曲信息面板 -->
   <div id="songInfoPanel" style="display:none;position:fixed;right:16px;top:80px;width:340px;max-height:60vh;overflow-y:auto;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;z-index:901;box-shadow:0 8px 30px rgba(0,0,0,0.35);">

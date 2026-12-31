@@ -1972,6 +1972,58 @@ async function testViz3() {
 }
 
 // =====================================================================
+// B-14 悬浮歌词（应用内可拖动小窗）
+// =====================================================================
+async function testFloatLyrics() {
+  group('float-lyrics 悬浮歌词');
+  const r = await runAsync('floatlyrics', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const out = {};
+    const el = document.getElementById('floatLyrics');
+    out.exists = !!el;
+    out.hiddenInit = el ? el.hidden : null;
+    // 打开
+    const btn = document.getElementById('btnFloatLyrics');
+    out.btnExists = !!btn;
+    if (btn) btn.click();
+    await wait(300);
+    out.afterOpen = el ? el.hidden : null;
+    out.lsOn = localStorage.getItem('music_float_lyrics');
+    // 文本显示当前歌词行（无歌词时至少是「暂无歌词」或 —）
+    out.text = (document.getElementById('floatLyricsText') || {}).textContent || '';
+    // 关闭
+    const close = document.getElementById('floatLyricsClose');
+    if (close) close.click();
+    await wait(200);
+    out.afterClose = el ? el.hidden : null;
+    out.lsOff = localStorage.getItem('music_float_lyrics');
+    // UIv2 暴露
+    out.hasApi = typeof UIv2.toggleFloatLyrics === 'function';
+    // 再次打开并拖动位置（模拟 mousedown/mousemove/mouseup）
+    UIv2.toggleFloatLyrics(true);
+    await wait(100);
+    const h = document.getElementById('floatLyricsHandle');
+    h.dispatchEvent(new MouseEvent('mousedown', { clientX: 20, clientY: 100, bubbles: true }));
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 120, clientY: 200, bubbles: true }));
+    window.dispatchEvent(new MouseEvent('mouseup', { clientX: 120, clientY: 200, bubbles: true }));
+    await wait(100);
+    out.posAfterDrag = el ? [el.style.left, el.style.top] : null;
+    out.posSaved = localStorage.getItem('music_float_lyrics_pos');
+    return out;
+  })()`, AUDIO_STUB);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(s.exists === true && s.btnExists === true, '悬浮歌词窗与开关按钮存在', s);
+  want(s.hiddenInit === true, '初始隐藏', s.hiddenInit);
+  want(s.afterOpen === false && s.lsOn === '1', '点击开关后显示并记住状态', { hidden: s.afterOpen, ls: s.lsOn });
+  want(s.text.length > 0, '悬浮窗显示当前歌词行文本', s.text);
+  want(s.afterClose === true && s.lsOff === '0', '关闭后隐藏并记住状态', { hidden: s.afterClose, ls: s.lsOff });
+  want(s.hasApi === true, 'UIv2.toggleFloatLyrics 已暴露', s.hasApi);
+  want(s.posAfterDrag && s.posAfterDrag[0] !== '' && s.posAfterDrag[1] !== '', '拖动后位置生效', s.posAfterDrag);
+  want(s.posSaved && s.posSaved.indexOf('x') > -1, '拖动位置持久化到 localStorage', s.posSaved);
+}
+
+// =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
@@ -1981,7 +2033,7 @@ const tests = { init: testInit, player: testPlayerControls, accent: testAccent, 
                 'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,
                 songmenu: testSongMenu, gridlist: testGridList, queue: testQueue, playlatch: testPlayLatch,
                 continue: testContinue, kbd: testKbd,
-                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons, share: testShare, viz3: testViz3 };
+                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons, share: testShare, viz3: testViz3, 'float-lyrics': testFloatLyrics };
 const selected = Object.keys(tests).filter(k => !ONLYS.length || ONLYS.some(o => k.includes(o)));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLYS.join(' ')); process.exit(2); }
 

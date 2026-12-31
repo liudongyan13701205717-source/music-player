@@ -978,6 +978,100 @@
     }
   }
 
+  // ===== B-14 悬浮歌词 =====
+  // 应用内可拖动小窗：显示当前对齐的歌词行（复用 #lyricsContent .lyric-line 的数据）。
+  // 不是系统级桌面悬浮窗（Web 做不到），按设计文档降级为应用内悬浮。
+  var floatLyricsEl = document.getElementById('floatLyrics');
+  var floatTimer = null;
+  var floatState = { on: false, x: null, y: null };
+
+  function floatCurrentLine() {
+    var active = document.querySelector('#lyricsContent .lyric-line.lyric-active');
+    if (active) return (active.textContent || '').trim();
+    // 没有高亮行（未播放/无歌词）→ 取第一行歌词或提示
+    var first = document.querySelector('#lyricsContent .lyric-line');
+    return first ? (first.textContent || '').trim() : '暂无歌词';
+  }
+
+  function floatTick() {
+    if (!floatState.on) return;
+    var t = document.getElementById('floatLyricsText');
+    if (t) t.textContent = floatCurrentLine() || '—';
+    if (floatTimer) clearTimeout(floatTimer);
+    floatTimer = setTimeout(floatTick, 200);
+  }
+
+  function applyFloatPos() {
+    if (!floatLyricsEl) return;
+    if (floatState.x !== null) {
+      floatLyricsEl.style.left = floatState.x + 'px';
+      floatLyricsEl.style.top = floatState.y + 'px';
+      floatLyricsEl.style.right = 'auto';
+      floatLyricsEl.style.bottom = 'auto';
+    }
+  }
+
+  function toggleFloatLyrics(force) {
+    if (!floatLyricsEl) return;
+    var next = (force === undefined) ? !floatState.on : !!force;
+    floatState.on = next;
+    floatLyricsEl.hidden = !next;
+    if (next) {
+      applyFloatPos();
+      floatTick();
+      // 打开时若歌词面板没开，先确保歌词数据在（不弹面板）
+      try { if (window.toggleLyricsPanel && typeof window.toggleLyricsPanel === 'function') {} } catch (e) {}
+    } else if (floatTimer) { clearTimeout(floatTimer); floatTimer = null; }
+    try { localStorage.setItem('music_float_lyrics', next ? '1' : '0'); } catch (e) {}
+  }
+
+  if (floatLyricsEl) {
+    var flBtn = document.getElementById('btnFloatLyrics');
+    if (flBtn) flBtn.addEventListener('click', function () { toggleFloatLyrics(); });
+    var flClose = document.getElementById('floatLyricsClose');
+    if (flClose) flClose.addEventListener('click', function () { toggleFloatLyrics(false); });
+    // 拖动：只允许从 handle 拖，位置存 localStorage（关闭再开还在原位）
+    var handle = document.getElementById('floatLyricsHandle');
+    var drag = { on: false, dx: 0, dy: 0 };
+    function onMove(e) {
+      if (!drag.on) return;
+      var p = e.touches ? e.touches[0] : e;
+      var nx = p.clientX - drag.dx, ny = p.clientY - drag.dy;
+      var maxX = window.innerWidth - 60, maxY = window.innerHeight - 40;
+      floatState.x = Math.max(0, Math.min(maxX, nx));
+      floatState.y = Math.max(0, Math.min(maxY, ny));
+      applyFloatPos();
+    }
+    function endDrag() {
+      if (!drag.on) return;
+      drag.on = false;
+      try { localStorage.setItem('music_float_lyrics_pos', JSON.stringify({ x: floatState.x, y: floatState.y })); } catch (e) {}
+    }
+    if (handle) {
+      handle.addEventListener('mousedown', function (e) {
+        drag.on = true;
+        var r = floatLyricsEl.getBoundingClientRect();
+        drag.dx = e.clientX - r.left; drag.dy = e.clientY - r.top;
+        e.preventDefault();
+      });
+      handle.addEventListener('touchstart', function (e) {
+        drag.on = true;
+        var t = e.touches[0]; var r = floatLyricsEl.getBoundingClientRect();
+        drag.dx = t.clientX - r.left; drag.dy = t.clientY - r.top;
+      }, { passive: true });
+    }
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('touchmove', onMove, { passive: true });
+    window.addEventListener('mouseup', endDrag);
+    window.addEventListener('touchend', endDrag);
+    // 恢复上次位置 + 开关状态
+    try {
+      var pos = JSON.parse(localStorage.getItem('music_float_lyrics_pos') || 'null');
+      if (pos && typeof pos.x === 'number') { floatState.x = pos.x; floatState.y = pos.y; }
+    } catch (e) {}
+    if (localStorage.getItem('music_float_lyrics') === '1') toggleFloatLyrics(true);
+  }
+
   window.UIv2 = {
     toggleSettings: toggleSettings,
     openPop: openPop,
@@ -1006,6 +1100,7 @@
     exportText: exportText,
     renderShareCanvas: renderShareCanvas,
     shareImage: shareImage,
-    shareNative: shareNative
+    shareNative: shareNative,
+    toggleFloatLyrics: toggleFloatLyrics
   };
 })();

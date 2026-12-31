@@ -1436,3 +1436,31 @@ select::-ms-expand { display: none; }
     max-height: 40vh;
   }
 }
+
+/* ===== B-14 悬浮歌词（应用内可拖动小窗）===== */
+#floatLyrics {
+  position: fixed; left: 16px; top: 90px; z-index: 950;
+  width: 280px; max-width: 70vw;
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: 0 6px 20px rgba(0,0,0,0.35);
+  font-size: var(--fs-13); color: var(--text);
+}
+#floatLyrics[hidden] { display: none; }
+#floatLyricsHandle {
+  display: inline-flex; align-items: center; gap: 4px;
+  cursor: grab; color: var(--text-dim); flex-shrink: 0;
+  user-select: none; -webkit-user-select: none;
+}
+#floatLyricsHandle .ic { width: 16px; height: 16px; }
+#floatLyricsText { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#floatLyricsClose {
+  background: transparent; border: none; color: var(--text-dim);
+  cursor: pointer; padding: 4px; display: inline-flex; align-items: center;
+  position: relative; flex-shrink: 0;
+}
+#floatLyricsClose .ic { width: 14px; height: 14px; }
+#floatLyricsClose::after { content: ''; position: absolute; inset: -10px; }
+@media (max-width: 767px) { #floatLyrics { width: calc(100vw - 24px); left: 12px; top: 70px; } }
