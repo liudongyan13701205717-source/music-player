@@ -2454,8 +2454,12 @@ window.__APP_VERSION = "20260606-commercial-polish";
     if (document.hidden && vizAnimId) {
       cancelAnimationFrame(vizAnimId);
       vizAnimId = null;
-    } else if (!document.hidden && audio.paused === false && !vizInitialized) {
-      initViz();
+    } else if (!document.hidden && !audio.paused && vizAnimId === null) {
+      // 页面回到可见且正在播放：恢复 rAF 循环。
+      // 旧条件是 `!vizInitialized`，但 initViz 后该标志恒为 true → 隐藏过一次就
+      // 永不再重绘（审查者标为 pre-existing：viz rAF never resumes）。
+      if (!vizInitialized) initViz();
+      else { vizFrame = 0; drawViz(); }
     }
   });
 

@@ -1944,6 +1944,14 @@ async function testViz3() {
     if (sel) { sel.value = 'radial'; sel.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r2 => setTimeout(r2, 120)); }
     out.selApplied = window.musicViz.getVizMode();
     out.halfRateFn = typeof window.musicViz.halfRate === 'function' ? window.musicViz.halfRate() : null;
+    // 模拟 tab 隐藏→恢复：旧实现用 !vizInitialized 判断恢复，隐藏过一次就永不重绘
+    let animBefore = vizAnimId;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    const animHidden = vizAnimId;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    document.dispatchEvent(new Event('visibilitychange'));
+    out.vizHidden = { before: !!animBefore, during: animHidden, after: !!vizAnimId };
     return out;
   })()`, AUDIO_STUB);
   if (!healthy(r) || !r.result) return;
@@ -1959,6 +1967,8 @@ async function testViz3() {
        '选择器选项为全部 7 种模式', s.selOptions);
   want(s.selApplied === 'radial', '选择器中选 radial 生效（调用 setVizMode）', s.selApplied);
   want(s.halfRateFn === false, 'musicViz.halfRate() 可查询（默认 false）', s.halfRateFn);
+  want(s.vizHidden && s.vizHidden.during === null && s.vizHidden.after === true,
+       'tab 隐藏→恢复后 viz rAF 重新启动（旧实现隐藏一次就永久停摆）', s.vizHidden);
 }
 
 // =====================================================================
