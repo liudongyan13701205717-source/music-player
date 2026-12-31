@@ -377,14 +377,14 @@ async function testViz2() {
     await new Promise(r2 => setTimeout(r2, 300));
     out.frames = frames;
     out.canvasSize = [canvas.width, canvas.height];
-    // 连续点击 4 次：bars → wave → ring → particle → bars（回到初值）
+    // 连续点击 7 次：bars → wave → ring → particle → mirror → radial → burst → bars
     const seq = [];
-    for (let i = 0; i < 4; i++) { canvas.click(); seq.push(window.musicViz.getVizMode()); }
+    for (let i = 0; i < 7; i++) { canvas.click(); seq.push(window.musicViz.getVizMode()); }
     out.clickSeq = seq;
     out.lsAfterClicks = localStorage.getItem('music_viz_mode');
     // 三种新样式：getVizMode / localStorage / data-viz-mode 三处同步
     const res = {};
-    for (const m of ['wave', 'ring', 'particle']) {
+    for (const m of ['wave', 'ring', 'particle', 'mirror', 'radial', 'burst']) {
       window.musicViz.setVizMode(m);
       res[m] = [window.musicViz.getVizMode(), localStorage.getItem('music_viz_mode'), canvas.getAttribute('data-viz-mode')];
     }
@@ -403,9 +403,9 @@ async function testViz2() {
   want(s.corruptOk === true && s.corruptMode === 'bars', "损坏 music_viz_mode='{oops' → 回落 bars 且不抛错", { ok: s.corruptOk, mode: s.corruptMode });
   want(s.frames >= 2, 'rAF 循环持续重绘（300ms 内 ≥2 帧）', s.frames);
   want(s.canvasSize[0] > 0 && s.canvasSize[1] > 0, 'canvas width/height > 0（viz 层激活后真实绘制）', s.canvasSize);
-  want(s.clickSeq.length === 4 && new Set(s.clickSeq).size === 4 && s.clickSeq[3] === 'bars' && s.clickSeq[0] !== s.clickSeq[1],
-       '点击 #vizCanvas 4 次：四样式循环且回到初值', s.clickSeq);
-  want(s.lsAfterClicks === s.clickSeq[3], '点击切换后 localStorage music_viz_mode 同步更新', s.lsAfterClicks);
+  want(s.clickSeq.length === 7 && new Set(s.clickSeq).size === 7 && s.clickSeq[6] === 'bars' && s.clickSeq[0] !== s.clickSeq[1],
+       '点击 #vizCanvas 7 次：七样式循环且回到初值', s.clickSeq);
+  want(s.lsAfterClicks === s.clickSeq[6], '点击切换后 localStorage music_viz_mode 同步更新', s.lsAfterClicks);
   const m = s.modes || {};
   want(['wave', 'ring', 'particle'].every(k => m[k] && m[k][0] === k && m[k][1] === k && m[k][2] === k),
        "setVizMode('wave'/'ring'/'particle')：getVizMode + localStorage + data-viz-mode 同步", m);
@@ -1915,6 +1915,53 @@ async function testShare() {
 }
 
 // =====================================================================
+// T-D 高级可视化：镜像频谱 / 旋转环 / 节拍爆发 + 设置选择器
+// =====================================================================
+async function testViz3() {
+  group('viz3 高级可视化');
+  const r = await runAsync('viz3', `(async () => {
+    const out = { ac: typeof AudioContext };
+    if (typeof AudioContext === 'undefined') return out;
+    const a = document.getElementById('audio');
+    a.src = 'blob:test'; a.play();
+    await new Promise(r2 => setTimeout(r2, 400));
+    const canvas = document.getElementById('vizCanvas');
+    out.stats0 = window.musicViz.stats ? window.musicViz.stats() : null;
+    // 逐个设置三种新样式，确认不抛错、状态同步
+    const modes = {};
+    for (const m of ['mirror', 'radial', 'burst']) {
+      window.musicViz.setVizMode(m);
+      await new Promise(r2 => setTimeout(r2, 250));
+      modes[m] = { mode: window.musicViz.getVizMode(), attr: canvas.getAttribute('data-viz-mode'), stats: window.musicViz.stats() };
+    }
+    out.modes = modes;
+    // 爆发样式下粒子池 ≤ 200
+    out.poolCap = modes.burst.stats.pool <= 200;
+    // 设置弹层里的选择器
+    const sel = document.getElementById('vizModeSelect');
+    out.selExists = !!sel;
+    out.selOptions = sel ? [...sel.options].map(o => o.value) : [];
+    if (sel) { sel.value = 'radial'; sel.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r2 => setTimeout(r2, 120)); }
+    out.selApplied = window.musicViz.getVizMode();
+    out.halfRateFn = typeof window.musicViz.halfRate === 'function' ? window.musicViz.halfRate() : null;
+    return out;
+  })()`, AUDIO_STUB);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  if (s.ac === 'undefined') { console.log('  SKIP  本机无 AudioContext'); return; }
+  const m = s.modes || {};
+  want(s.stats0 && s.stats0.mode, 'musicViz.stats() 暴露当前模式', s.stats0);
+  want(['mirror', 'radial', 'burst'].every(k => m[k] && m[k].mode === k && m[k].attr === k),
+       '三种新样式 mirror/radial/burst 可切换且状态同步', m);
+  want(s.poolCap === true, 'burst 粒子池上限 ≤ 200（不无限增长）', m.burst && m.burst.stats);
+  want(s.selExists && s.selOptions.length === 7, '#vizModeSelect 存在并列出 7 种样式', s.selOptions);
+  want(['bars','wave','ring','particle','mirror','radial','burst'].every(v => (s.selOptions || []).includes(v)),
+       '选择器选项为全部 7 种模式', s.selOptions);
+  want(s.selApplied === 'radial', '选择器中选 radial 生效（调用 setVizMode）', s.selApplied);
+  want(s.halfRateFn === false, 'musicViz.halfRate() 可查询（默认 false）', s.halfRateFn);
+}
+
+// =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
@@ -1924,7 +1971,7 @@ const tests = { init: testInit, player: testPlayerControls, accent: testAccent, 
                 'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,
                 songmenu: testSongMenu, gridlist: testGridList, queue: testQueue, playlatch: testPlayLatch,
                 continue: testContinue, kbd: testKbd,
-                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons, share: testShare };
+                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons, share: testShare, viz3: testViz3 };
 const selected = Object.keys(tests).filter(k => !ONLYS.length || ONLYS.some(o => k.includes(o)));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLYS.join(' ')); process.exit(2); }
 

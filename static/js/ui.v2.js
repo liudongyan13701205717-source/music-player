@@ -246,6 +246,26 @@
   if (vizCanvasEl) vizCanvasEl.addEventListener('click', function () {
     if (window.musicViz && typeof window.musicViz.cycleVizMode === 'function') window.musicViz.cycleVizMode();
   });
+  // 设置弹层里的可视化选择器：选中即切换，并同步回写（与点击画布循环共用状态）
+  var vizSel = document.getElementById('vizModeSelect');
+  if (vizSel) {
+    vizSel.addEventListener('change', function () {
+      if (window.musicViz && typeof window.musicViz.setVizMode === 'function') window.musicViz.setVizMode(vizSel.value);
+    });
+  }
+  function vizSyncUi() {
+    if (vizSel && window.musicViz && typeof window.musicViz.getVizMode === 'function') {
+      vizSel.value = window.musicViz.getVizMode();
+    }
+  }
+  if (vizSel) {
+    // 点击画布循环切换时，设置里的下拉框也要跟着变
+    if (vizCanvasEl) vizCanvasEl.addEventListener('click', vizSyncUi);
+    // 打开设置弹层时同步一次
+    var settingsBtnViz = document.getElementById('settingsBtn');
+    if (settingsBtnViz) settingsBtnViz.addEventListener('click', vizSyncUi);
+    vizSyncUi();
+  }
 
   // F4 均衡器：预设下拉 + 三段滑杆 + 重置（状态与持久化收在 app.v8.js 的 window.musicEq）。
   // 手动动滑杆 → 预设翻回「自定义」；打开弹层/页面加载时把存储值同步到控件。

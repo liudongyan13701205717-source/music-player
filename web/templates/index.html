@@ -250,6 +250,18 @@
     <div id="sourceToggles" class="source-toggles"></div>
     <!-- B-7 定时播放：定时开始（到点自动播放推荐/歌单第一首） -->
     <div class="sched-section">
+      <div class="pop-label">可视化</div>
+      <div class="sched-row">
+        <select id="vizModeSelect" aria-label="音乐可视化样式">
+          <option value="bars">频谱条</option>
+          <option value="wave">波形</option>
+          <option value="ring">环形</option>
+          <option value="particle">粒子</option>
+          <option value="mirror">镜像频谱</option>
+          <option value="radial">旋转环</option>
+          <option value="burst">节拍爆发</option>
+        </select>
+      </div>
       <div class="pop-label">定时播放</div>
       <div class="sched-row">
         <input type="time" id="schedTime" />

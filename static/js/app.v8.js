@@ -2096,9 +2096,18 @@ window.__APP_VERSION = "20260606-commercial-polish";
   var vizInitialized = false;
   var vizAnimId = null;
   var vizParticles = [];
+  var vizParticlePool = [];   // 复用对象池（max 200，永不增长）
+  var vizFreqBuf = null;      // 复用频谱缓冲（避免每帧 new Uint8Array）
+  var vizTimeBuf = null;
+  var vizPeaks = null;        // mirror 峰值保持（每个 bar 一个）
+  var vizPeakVel = null;
+  var vizRot = 0;             // radial 旋转角
+  var vizFrame = 0;           // 帧计数（reduced-motion 半速用）
+  var vizBurstCool = 0;       // burst 节拍冷却帧数
+
 
   // F10: viz mode state + persistence (bars | wave | ring | particle)
-  var VIZ_MODES = ['bars', 'wave', 'ring', 'particle'];
+  var VIZ_MODES = ['bars', 'wave', 'ring', 'particle', 'mirror', 'radial', 'burst'];
   function getVizMode() {
     var m = null;
     try { m = localStorage.getItem('music_viz_mode'); } catch (e) {}
@@ -2115,7 +2124,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
     var idx = VIZ_MODES.indexOf(getVizMode());
     return setVizMode(VIZ_MODES[(idx + 1) % VIZ_MODES.length]);
   }
-  window.musicViz = { setVizMode: setVizMode, getVizMode: getVizMode, cycleVizMode: cycleVizMode };
+  window.musicViz = { setVizMode: setVizMode, getVizMode: getVizMode, cycleVizMode: cycleVizMode, stats: function () { return { mode: getVizMode(), particles: vizParticles.length, pool: vizParticlePool.length }; }, halfRate: function () { return _vizHalfRate(); } };
   (function initVizModeAttr() {
     var c = document.getElementById('vizCanvas');
     if (c) c.setAttribute('data-viz-mode', getVizMode());
@@ -2228,9 +2237,32 @@ window.__APP_VERSION = "20260606-commercial-polish";
     if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
     if (!vizInitialized) initViz();
   });
+  function _vizHalfRate() {
+    // 用户偏好减少动效 → 半速（约 30fps），省电且不晃眼
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+  }
+  function _vizTheme() {
+    var cs = getComputedStyle(document.documentElement);
+    return {
+      accent: (cs.getPropertyValue('--accent') || '#22c55e').trim() || '#22c55e',
+      surface: (cs.getPropertyValue('--surface') || '#141416').trim() || '#141416',
+      text: (cs.getPropertyValue('--text') || '#f4f4f5').trim() || '#f4f4f5'
+    };
+  }
+  function _vizParseColor(hex) {
+    // '#22c55e' → [34,197,94]；无法解析时退回 accent 色
+    var h = String(hex || '').replace('#', '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    if (h.length !== 6) return [34, 197, 94];
+    var n = parseInt(h, 16);
+    if (isNaN(n)) return [34, 197, 94];
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
   function drawViz() {
     var c = document.getElementById('vizCanvas');
     if (!c || !analyser || !vizInitialized) { vizAnimId = requestAnimationFrame(drawViz); return; }
+    vizFrame++;
+    if (_vizHalfRate() && (vizFrame & 1)) { vizAnimId = requestAnimationFrame(drawViz); return; }
     var ctx = c.getContext('2d');
     var dpr = window.devicePixelRatio || 1;
     var rect = c.getBoundingClientRect();
@@ -2239,13 +2271,15 @@ window.__APP_VERSION = "20260606-commercial-polish";
     ctx.scale(dpr, dpr);
     var W = rect.width, H = rect.height;
     var N = analyser.frequencyBinCount;
-    var d = new Uint8Array(N);
+    if (!vizFreqBuf || vizFreqBuf.length !== N) vizFreqBuf = new Uint8Array(N);
+    var d = vizFreqBuf;
     analyser.getByteFrequencyData(d);
     ctx.fillStyle = 'rgba(10,10,26,0.95)';
     ctx.fillRect(0, 0, W, H);
     var mode = getVizMode();
     if (mode === 'wave') {
-      var wt = new Uint8Array(analyser.fftSize);
+      if (!vizTimeBuf || vizTimeBuf.length !== analyser.fftSize) vizTimeBuf = new Uint8Array(analyser.fftSize);
+      var wt = vizTimeBuf;
       analyser.getByteTimeDomainData(wt);
       ctx.beginPath();
       ctx.strokeStyle = 'hsl(210,90%,60%)';
@@ -2274,6 +2308,12 @@ window.__APP_VERSION = "20260606-commercial-polish";
         ctx.lineTo(cx + Math.cos(ang) * (base + len), cy + Math.sin(ang) * (base + len));
         ctx.stroke();
       }
+    } else if (mode === 'mirror') {
+      _drawMirror(ctx, W, H, d, N);
+    } else if (mode === 'radial') {
+      _drawRadial(ctx, W, H, d, N);
+    } else if (mode === 'burst') {
+      _drawBurst(ctx, W, H, d, N);
     } else if (mode === 'particle') {
       var nP = 24;
       for (var pi = 0; pi < nP; pi++) {
@@ -2305,6 +2345,110 @@ window.__APP_VERSION = "20260606-commercial-polish";
     }
     vizAnimId = requestAnimationFrame(drawViz);
   }
+
+  // ===== 高级可视化 3 种（mirror / radial / burst）=====
+  // 参考：Windows Media Player 的 Bars（峰值保持 + 对称镜像）、Shpeck 环形频谱、
+  // Web Audio demo 的节拍粒子爆发。约束：单 rAF、复用缓冲、无每帧大分配、DPR 感知。
+  function _drawMirror(ctx, W, H, d, N) {
+    var nBars = 48;
+    if (!vizPeaks || vizPeaks.length !== nBars) { vizPeaks = new Float32Array(nBars); vizPeakVel = new Float32Array(nBars); }
+    var theme = _vizTheme();
+    var rgb = _vizParseColor(theme.accent);
+    var base = rgb[0] + ',' + rgb[1] + ',' + rgb[2];
+    var bw = (W / nBars) * 0.72, gap = (W / nBars) * 0.28;
+    var maxBar = H * 0.46;
+    for (var i = 0; i < nBars; i++) {
+      var lo = Math.floor(Math.pow(i / nBars, 1.6) * N);
+      var hi = Math.max(lo + 1, Math.floor(Math.pow((i + 1) / nBars, 1.6) * N));
+      var sum = 0, cnt = 0;
+      for (var k = lo; k < hi && k < N; k++) { sum += d[k]; cnt++; }
+      var v = cnt ? (sum / cnt) / 255 : 0;
+      var bh = Math.max(1.5, v * maxBar);
+      var x = i * (bw + gap) + gap / 2;
+      ctx.fillStyle = 'rgba(' + base + ',0.95)';
+      ctx.fillRect(x, H / 2 - bh, bw, bh);
+      ctx.fillStyle = 'rgba(' + base + ',0.35)';
+      ctx.fillRect(x, H / 2, bw, bh);
+      if (bh > vizPeaks[i]) { vizPeaks[i] = bh; vizPeakVel[i] = 0; }
+      else { vizPeakVel[i] += 0.35; vizPeaks[i] = Math.max(bh, vizPeaks[i] - vizPeakVel[i]); }
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.fillRect(x, H / 2 - vizPeaks[i] - 1.5, bw, 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillRect(x, H / 2 + vizPeaks[i] - 1.5, bw, 2);
+    }
+  }
+  function _drawRadial(ctx, W, H, d, N) {
+    var cx = W / 2, cy = H / 2;
+    var rgb = _vizParseColor(_vizTheme().accent);
+    var base = rgb[0] + ',' + rgb[1] + ',' + rgb[2];
+    var rInner = Math.min(W, H) * 0.24, rMax = Math.min(W, H) * 0.48, nSeg = 72;
+    var bass = 0, nb = Math.min(8, N);
+    for (var b = 0; b < nb; b++) bass += d[b];
+    bass = nb ? bass / nb / 255 : 0;
+    vizRot += 0.004 + bass * 0.05;
+    ctx.beginPath(); ctx.arc(cx, cy, rInner, 0, Math.PI * 2);
+    ctx.fillStyle = _vizTheme().surface; ctx.fill();
+    var cover = document.getElementById('vizCover');
+    if (cover && cover.complete && cover.naturalWidth > 0 && cover.style.display !== 'none' && cover.src) {
+      try {
+        ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, rInner - 2, 0, Math.PI * 2); ctx.clip();
+        ctx.drawImage(cover, cx - rInner, cy - rInner, rInner * 2, rInner * 2);
+        ctx.restore();
+      } catch (e) {}
+    }
+    for (var i = 0; i < nSeg; i++) {
+      var lo = Math.floor(Math.pow(i / nSeg, 1.4) * N);
+      var hi = Math.max(lo + 1, Math.floor(Math.pow((i + 1) / nSeg, 1.4) * N));
+      var sum = 0, cnt = 0;
+      for (var k = lo; k < hi && k < N; k++) { sum += d[k]; cnt++; }
+      var v = cnt ? (sum / cnt) / 255 : 0;
+      var len = v * (rMax - rInner);
+      var ang = vizRot + (i / nSeg) * Math.PI * 2;
+      var ca = Math.cos(ang), sa = Math.sin(ang);
+      ctx.beginPath();
+      ctx.strokeStyle = 'rgba(' + base + ',' + (0.35 + v * 0.65).toFixed(3) + ')';
+      ctx.lineWidth = Math.max(2, (Math.PI * 2 * rInner / nSeg) * 0.55);
+      ctx.lineCap = 'round';
+      ctx.moveTo(cx + ca * (rInner + 3), cy + sa * (rInner + 3));
+      ctx.lineTo(cx + ca * (rInner + 3 + len), cy + sa * (rInner + 3 + len));
+      ctx.stroke();
+    }
+  }
+  function _drawBurst(ctx, W, H, d, N) {
+    var cx = W / 2, cy = H / 2;
+    var rgb = _vizParseColor(_vizTheme().accent);
+    var base = rgb[0] + ',' + rgb[1] + ',' + rgb[2];
+    var bass = 0, nb = Math.min(8, N);
+    for (var b = 0; b < nb; b++) bass += d[b];
+    bass = nb ? bass / nb / 255 : 0;
+    ctx.beginPath(); ctx.arc(cx, cy, 10 + bass * 26, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(' + base + ',' + (0.25 + bass * 0.5).toFixed(3) + ')';
+    ctx.lineWidth = 2; ctx.stroke();
+    if (vizBurstCool > 0) vizBurstCool--;
+    if (bass > 0.55 && vizBurstCool === 0 && vizParticlePool.length < 200) {
+      vizBurstCool = 7;
+      var spawn = 18 + Math.floor(bass * 22);
+      for (var s2 = 0; s2 < spawn && vizParticlePool.length < 200; s2++) {
+        var ang = Math.random() * Math.PI * 2;
+        var sp = 40 + Math.random() * 160 + bass * 120;
+        vizParticlePool.push({ x: cx, y: cy, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, life: 1 });
+      }
+    }
+    for (var i = vizParticlePool.length - 1; i >= 0; i--) {
+      var p = vizParticlePool[i];
+      p.x += p.vx / 60; p.y += p.vy / 60;
+      p.vy += 0.05 * 1.6;
+      p.vx *= 0.985; p.vy *= 0.985;
+      p.life -= 1 / 60;
+      if (p.life <= 0 || p.x < -10 || p.x > W + 10 || p.y < -10 || p.y > H + 10) { vizParticlePool.splice(i, 1); continue; }
+      var a = p.life * p.life;
+      ctx.fillStyle = 'rgba(' + base + ',' + a.toFixed(3) + ')';
+      var r = 1 + p.life * 2.2;
+      ctx.fillRect(p.x - r, p.y - r, r * 2, r * 2);
+    }
+    vizParticles = vizParticlePool;
+  }
+
   // 椤甸潰涓嶅彲瑙佹椂鏆傚仠鍔ㄧ敾锛岃妭鐪丆PU
   document.addEventListener('visibilitychange', function() {
     if (document.hidden && vizAnimId) {
