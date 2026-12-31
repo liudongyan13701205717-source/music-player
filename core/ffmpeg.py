@@ -7,6 +7,7 @@ sys._MEIPASS → imageio_ffmpeg.get_ffmpeg_exe() → PATH 的顺序找。
 """
 import os
 import shutil
+import subprocess
 import sys
 
 
@@ -65,3 +66,9 @@ def _find_ffmpeg_uncached():
 
 def has_ffmpeg():
     return find_ffmpeg() is not None
+
+
+# Windows 下从无窗口进程（pythonw）启动控制台程序（ffmpeg/curl/ffprobe）会
+# 临时弹出一个黑色控制台窗口（用户反馈"执行操作时突然弹出黑框"）。
+# CREATE_NO_WINDOW 抑制之；非 Windows 平台没有该常量，传 0 即可。
+CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0

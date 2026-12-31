@@ -9,6 +9,7 @@ import json
 import sqlite3
 import tempfile
 import subprocess
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 import requests as _req
 import hashlib
 import threading
@@ -100,7 +101,7 @@ def extract_fingerprint(audio_path):
     
     # ffmpeg转码前先检查音频是否有效
     probe_cmd = ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", audio_path]
-    probe = subprocess.run(probe_cmd, capture_output=True, text=True, timeout=15)
+    probe = subprocess.run(probe_cmd, capture_output=True, text=True, timeout=15, creationflags=_NO_WINDOW)
     if probe.returncode != 0:
         return None, None, None, None, f"无法读取音频文件"
     
@@ -110,7 +111,7 @@ def extract_fingerprint(audio_path):
         "-acodec", "pcm_s16le",
         wav_path
     ]
-    result = subprocess.run(cmd, capture_output=True, timeout=30)
+    result = subprocess.run(cmd, capture_output=True, timeout=30, creationflags=_NO_WINDOW)
     if result.returncode != 0:
         err = result.stderr.decode() if isinstance(result.stderr, bytes) else str(result.stderr)
         return None, None, None, None, "ffmpeg转码失败: " + (err[:150] if err else "无声或无音频流")
@@ -123,7 +124,7 @@ def extract_fingerprint(audio_path):
     
     # 提取指纹（不用-raw，返回base64字符串，可直接.encode()）
     fp_cmd = ["fpcalc", "-json", wav_path]
-    result = subprocess.run(fp_cmd, capture_output=True, text=True, timeout=30)
+    result = subprocess.run(fp_cmd, capture_output=True, text=True, timeout=30, creationflags=_NO_WINDOW)
     os.unlink(wav_path)
     
     if result.returncode != 0:
@@ -268,7 +269,7 @@ def transcribe_lyrics(audio_path, language="mixed", video_title=""):
             "-ar", "16000", "-ac", "1",
             "-acodec", "pcm_s16le", wav_path
         ]
-        result = _sp.run(cmd, capture_output=True, timeout=60)
+        result = _sp.run(cmd, capture_output=True, timeout=60, creationflags=_NO_WINDOW)
         if result.returncode != 0:
             err = result.stderr.decode(errors='replace')[:200]
             print(f"[Whisper] ffmpeg failed: {err}")

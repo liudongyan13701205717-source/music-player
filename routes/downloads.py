@@ -491,7 +491,7 @@ def api_download_prepare():
                             pass
                     return
                 log.info("MP4 Prepare: running ffmpeg for %s...", song_id)
-                result = _sp.run(cmd, capture_output=True, timeout=180)
+                result = _sp.run(cmd, capture_output=True, timeout=180, creationflags=_sp.CREATE_NO_WINDOW if os.name == "nt" else 0)
                 if result.returncode == 0 and os.path.exists(merged_path) and os.path.getsize(merged_path) > 1000:
                     _mp4_tasks[task_id]["status"] = "ready"
                     _mp4_tasks[task_id]["path"] = merged_path
@@ -584,13 +584,17 @@ def api_download_file():
         ext = "mp4"
         mime = "video/mp4"
     encoded_title = _urlquote(safe_title, safe="!#$&+-.^_`|~")
-    # Nginx X-Accel-Redirect: Flask只做鉴权，Nginx用sendfile零拷贝发送文件
-    # Nginx location /protected_downloads/ alias到 tmp_downloads/
-    filename = os.path.basename(file_path)
-    response = Response("")
-    response.headers["X-Accel-Redirect"] = f"/protected_downloads/{filename}"
-    response.headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{encoded_title}.{ext}"
-    response.headers["Content-Type"] = mime
+    # 有 nginx 反代（带 X-Forwarded-For）→ X-Accel-Redirect 零拷贝；
+    # 直连（本地源码/打包版，无 nginx）→ Flask 自己发文件，否则浏览器拿到 0 字节。
+    if request.headers.get("X-Forwarded-For"):
+        filename = os.path.basename(file_path)
+        response = Response("")
+        response.headers["X-Accel-Redirect"] = f"/protected_downloads/{filename}"
+        response.headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{encoded_title}.{ext}"
+        response.headers["Content-Type"] = mime
+    else:
+        response = flask_send_file(file_path, mimetype=mime, as_attachment=True,
+                                   download_name=f"{safe_title}.{ext}")
     # 延迟清理：90秒后删文件+task（Nginx此时已发送完毕，断线重试也来得及）
     _schedule_cleanup(file_path, task_id, delay=90)
     # B-9: 记录下载（设备桶）。浏览器用 <a> 直接触发本端点，这里是 MP4 流程唯一的成功点

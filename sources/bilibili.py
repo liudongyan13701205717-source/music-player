@@ -5,9 +5,13 @@
 """
 import requests
 import os
+import subprocess
 import json
 import re
 import time as _time
+
+# pythonw 下启动 curl 不弹黑框（CREATE_NO_WINDOW 仅 Windows）
+_SUBPROCESS_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 import random as _random
 from sources.base import SourceProvider
 
@@ -269,7 +273,8 @@ def search_bilibili(query: str, limit: int = 10, page: int = 1) -> list:
                 '-H', 'Accept-Language: zh-CN,zh;q=0.9,en;q=0.8',
                 '-H', f'Cookie: {cookie_header}',
                 url
-            ], capture_output=True, text=True, timeout=20)
+            ], capture_output=True, text=True, timeout=20,
+               creationflags=_SUBPROCESS_FLAGS)
 
             if not (r.stdout or '').strip():
                 return []
