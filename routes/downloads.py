@@ -133,13 +133,13 @@ def _download_via_ytdlp(song_id: str, title: str, is_video: bool = False, qualit
             "outtmpl": os.path.join(MP4_TMP_DIR, f"{song_id}.%(ext)s"),
         })
     else:
-        q = _YTDLP_QUALITY.get(str(quality or "192"), "192")
+        # 不转码：直接下 B 站音频流（m4a/aac），零 ffmpeg 依赖。
+        # 之前要求 FFmpegExtractAudio 转 MP3，在无 ffmpeg 的环境（本机/打包版）
+        # 直接报 "ffmpeg not found" 下载失败；m4a 浏览器与播放器都能播，
+        # 标签由 core.tags 写 MP4 atoms。
         ydl_opts.update({
-            "format": "bestaudio/best",
+            "format": "bestaudio[ext=m4a]/bestaudio/best",
             "outtmpl": os.path.join(MP4_TMP_DIR, f"{song_id}.%(ext)s"),
-            "postprocessors": [
-                {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": q}
-            ],
         })
     safe_title = (title or song_id).replace(" ", "_")
     safe_title = re.sub(r"[^\w\-_\. ]", "", safe_title)[:50] or song_id
@@ -155,10 +155,10 @@ def _download_via_ytdlp(song_id: str, title: str, is_video: bool = False, qualit
                 vids = [f for f in cands if f.lower().endswith(".mp4")] or cands
                 out_path = os.path.join(MP4_TMP_DIR, max(vids, key=lambda f: os.path.getmtime(os.path.join(MP4_TMP_DIR, f))))
             else:
-                mp3s = [f for f in cands if f.lower().endswith(".mp3")]
-                if not mp3s:
-                    return jsonify({"error": "转码失败"}), 502
-                out_path = os.path.join(MP4_TMP_DIR, max(mp3s, key=lambda f: os.path.getmtime(os.path.join(MP4_TMP_DIR, f))))
+                audios = [f for f in cands if f.lower().endswith((".mp3", ".m4a", ".aac", ".opus", ".webm"))]
+                if not audios:
+                    return jsonify({"error": "未找到下载的音频文件"}), 502
+                out_path = os.path.join(MP4_TMP_DIR, max(audios, key=lambda f: os.path.getmtime(os.path.join(MP4_TMP_DIR, f))))
     except Exception as e:
         return jsonify({"error": f"下载失败: {str(e)[:160]}"}), 502
     if not out_path or not os.path.exists(out_path):
@@ -193,7 +193,8 @@ def _download_via_ytdlp(song_id: str, title: str, is_video: bool = False, qualit
         except Exception:
             pass
 
-    mime = "video/mp4" if ext == ".mp4" else "audio/mpeg"
+    mime = {"mp4": "video/mp4", "m4a": "audio/mp4", "aac": "audio/aac",
+            "opus": "audio/opus", "webm": "audio/webm"}.get(ext.lstrip("."), "audio/mpeg")
     final_name = f"{safe_title}{ext}"
     resp = flask_send_file(out_path, mimetype=mime, as_attachment=True, download_name=final_name)
     # 发送完再清理（90s 延迟支持断线重试）
@@ -659,3 +660,62 @@ def api_clear_download_records():
     from core.database import clear_download_records
     n = clear_download_records(user_id)
     return jsonify({"ok": True, "deleted": n})
+
+
+# ===== B-11 离线缓存管理 =====
+@bp.route("/api/my/cache")
+def api_my_cache():
+    """列出缓存目录里的文件与总大小（匿名）"""
+    err = _check_rate_limit()
+    if err:
+        return err
+    files = []
+    total = 0
+    try:
+        for name in os.listdir(MP4_TMP_DIR):
+            path = os.path.join(MP4_TMP_DIR, name)
+            if not os.path.isfile(path):
+                continue
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            files.append({"name": name, "size": st.st_size, "mtime": st.st_mtime})
+            total += st.st_size
+    except OSError:
+        pass
+    files.sort(key=lambda x: -x["mtime"])
+    return jsonify({"files": files, "total_bytes": total, "count": len(files)})
+
+
+@bp.route("/api/my/cache/clear", methods=["POST"])
+def api_my_cache_clear():
+    """清理缓存：跳过正在进行的下载任务，删除其余文件"""
+    err = _check_rate_limit()
+    if err:
+        return err
+    active = set()
+    try:
+        for t in list(_mp4_tasks.values()):
+            if isinstance(t, dict) and t.get("status") in ("preparing", "ready") and t.get("path"):
+                active.add(os.path.normpath(t["path"]))
+    except Exception:
+        pass
+    deleted = 0
+    skipped = 0
+    try:
+        for name in os.listdir(MP4_TMP_DIR):
+            path = os.path.normpath(os.path.join(MP4_TMP_DIR, name))
+            if not os.path.isfile(path):
+                continue
+            if path in active:
+                skipped += 1
+                continue
+            try:
+                os.unlink(path)
+                deleted += 1
+            except OSError:
+                skipped += 1
+    except OSError:
+        pass
+    return jsonify({"ok": True, "deleted": deleted, "skipped": skipped})

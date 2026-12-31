@@ -19,11 +19,24 @@ def api_favorites():
 @bp.route("/api/favorites/add", methods=["POST"])
 def api_add_favorite():
     user_id = _get_user_id_from_request()
-    data = request.get_json()
-    song = data.get("song", {})
-    song_id = data.get("song_id", song.get("id", ""))
+    data = request.get_json() or {}
+    song = dict(data.get("song") or {})
+    song_id = data.get("song_id") or song.get("id", "")
     if not song_id:
         return jsonify({"success": False, "error": "缺少歌曲信息"}), 400
+    # 修复：此前只读 song_id 却把原始 song（可能没有 id）传给 add_favorite，
+    # 落库 id 为空字符串，收藏条目失去标识（导出/去重/回退全坏）。
+    song.setdefault("id", song_id)
+    if data.get("title"):
+        song.setdefault("title", data["title"])
+    if data.get("artist"):
+        song.setdefault("artist", data["artist"])
+    if data.get("cover_url"):
+        song.setdefault("cover_url", data["cover_url"])
+    if data.get("duration") is not None:
+        song.setdefault("duration", data["duration"])
+    if data.get("platform"):
+        song.setdefault("platform", data["platform"])
     success = add_favorite(song, user_id)
     return jsonify({"success": success})
 
