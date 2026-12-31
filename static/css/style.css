@@ -569,6 +569,21 @@ img { display: block; }
 }
 #playerBar .player-panel.active { display: flex; }
 
+/* 迷你播放器（B-13）：#playerBar.compact 只留封面/标题/歌手 + 上一首/播放/下一首/退出迷你 */
+#playerBar.compact { height: 60px; }
+#playerBar.compact .player-panel { gap: 12px; padding: 0 12px; }
+#playerBar.compact .progress-section,
+#playerBar.compact .volume-row,
+#playerBar.compact .eq-bars,
+#playerBar.compact #moreBtn,
+#playerBar.compact #queueBtn,
+#playerBar.compact #npExpand { display: none !important; }
+#playerBar.compact .now-playing { width: auto; flex: 1; min-width: 0; }
+#playerBar.compact .now-title {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#playerBar.compact .controls-row { gap: 6px; margin-left: auto; flex-shrink: 0; }
+
 .now-playing {
   display: flex;
   align-items: center;
@@ -988,4 +1003,6 @@ img { display: block; }
   .volume-row { display: none; }
   /* 队列面板：窄屏改为全宽滑出（仍从右侧，不产生横向滚动） */
   .queue-panel { width: 100%; }
+  /* 迷你模式与窄屏并存：无横向滚动，控件保持可点 */
+  #playerBar.compact { height: 56px; }
 }

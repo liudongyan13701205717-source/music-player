@@ -597,6 +597,32 @@
   // 落地视图即搜索视图：加载后拉一次（后续 switchView('search') 复用缓存）
   initContinue();
 
+  // ===== 迷你播放器（B-13）：#playerBar.compact 收起为一条 slim strip =====
+  function applyMini(on) {
+    var bar = document.getElementById('playerBar');
+    if (!bar) return;
+    if (on) bar.classList.add('compact');
+    else bar.classList.remove('compact');
+    try { localStorage.setItem('music_mini', on ? '1' : '0'); } catch (e) {}
+    var mt = document.getElementById('miniToggle');
+    if (mt) {
+      var label = on ? '退出迷你模式' : '迷你模式';
+      mt.setAttribute('aria-label', label);
+      mt.setAttribute('title', label);
+    }
+  }
+  function toggleMini() {
+    var bar = document.getElementById('playerBar');
+    if (!bar) return;
+    applyMini(!bar.classList.contains('compact'));
+  }
+  function restoreMini() {
+    try {
+      if (localStorage.getItem('music_mini') === '1') applyMini(true);
+    } catch (e) {}
+  }
+  restoreMini();
+
   window.UIv2 = {
     toggleSettings: toggleSettings,
     openPop: openPop,
@@ -613,6 +639,8 @@
     moveQueued: moveQueued,
     initContinue: initContinue,
     applyBgBlur: applyBgBlur,
-    initShortcuts: initShortcuts
+    initShortcuts: initShortcuts,
+    toggleMini: toggleMini,
+    restoreMini: restoreMini
   };
 })();

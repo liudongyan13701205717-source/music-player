@@ -990,6 +990,12 @@ window.__APP_VERSION = "20260606-commercial-polish";
         audio.currentTime = 0;
         audio.play().catch(function(e) { showToast('播放失败'); });
       } else {
+        if (_sleep.mode === 'after-track') {
+          setSleepTimer(0);
+          audio.pause();
+          showToast('睡眠定时：已播完当前曲目，停止播放');
+          return;
+        }
         playNext();
       }
     });
@@ -1164,15 +1170,29 @@ window.__APP_VERSION = "20260606-commercial-polish";
 
     // ===== 澶氶€変笅杞斤紙璺ㄨ鍥句繚鐣欙級 =====
     // ===== 睡眠定时器（末10秒淡出后暂停） =====
-    var _sleep = { minutes: 0, deadline: 0, interval: null, baseVolume: 0.8 };
+    var _sleep = { minutes: 0, mode: 'off', deadline: 0, interval: null, baseVolume: 0.8 };
     function cycleSleepTimer() {
-      var steps = [0, 15, 30, 60];
-      var next = steps[(steps.indexOf(_sleep.minutes) + 1) % steps.length];
-      setSleepTimer(next);
-      if (next) showToast('😴 ' + next + '分钟后停止播放');
+      var steps = ['off', '15', '30', '45', '60', 'after-track'];
+      var cur = (_sleep.mode === 'after-track') ? 'after-track' : (_sleep.minutes ? String(_sleep.minutes) : 'off');
+      var next = steps[(steps.indexOf(cur) + 1) % steps.length];
+      if (next === 'after-track') {
+        setSleepTimer(0);
+        setSleepMode('after-track');
+      } else {
+        setSleepTimer(parseInt(next, 10) || 0);
+      }
+    }
+    function setSleepMode(mode) {
+      _sleep.mode = mode;
+      try { localStorage.setItem('music_sleep_mode', mode); } catch (e) {}
+      var btn = document.getElementById('btnSleep');
+      if (btn) btn.title = '睡眠定时：播完当前曲后停止（点击关闭）';
+      showToast('😴 睡眠定时：播完当前曲后停止播放');
     }
     function setSleepTimer(minutes) {
       _sleep.minutes = minutes;
+      _sleep.mode = minutes ? String(minutes) : 'off';
+      try { localStorage.setItem('music_sleep_mode', _sleep.mode); } catch (e) {}
       var btn = document.getElementById('btnSleep');
       if (_sleep.interval) { clearInterval(_sleep.interval); _sleep.interval = null; }
       if (!minutes) {
@@ -1201,6 +1221,16 @@ window.__APP_VERSION = "20260606-commercial-polish";
         }
       }, 500);
     }
+    // 加载时恢复上次的睡眠档位标签：分钟档计时器无法跨刷新存活（不重挂），
+    // after-track 非分钟计时，仅恢复标题与模式判断（仍默认关，由点击显式武装）。
+    try {
+      var _storedSleepMode = localStorage.getItem('music_sleep_mode');
+      if (_storedSleepMode === 'after-track') {
+        _sleep.mode = 'after-track';
+        var _sleepBtn = document.getElementById('btnSleep');
+        if (_sleepBtn) _sleepBtn.title = '睡眠定时：播完当前曲后停止（点击关闭）';
+      }
+    } catch (e) {}
 
     function toggleMultiSelect() {
       if (!_downloadsEnabled) { showToast('当前版本不支持下载功能'); return; }

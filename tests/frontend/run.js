@@ -1279,6 +1279,141 @@ async function testKbd() {
 }
 
 // =====================================================================
+// sleep: 睡眠定时"播完当前曲"（F11）
+// =====================================================================
+async function testSleep() {
+  group('sleep 睡眠定时播完停止');
+  const initJs = `
+    (() => {
+      window.__played = [];
+      const origFetch = window.fetch;
+      window.fetch = function(u, o) {
+        const url = String(u);
+        if (url.indexOf('/api/player/url') !== -1) {
+          const song = JSON.parse(o.body).song;
+          window.__played.push(song.id);
+          return Promise.resolve(new Response(JSON.stringify({ url: '/api/stream/netease?id=' + song.id }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        if (url.indexOf('/api/stream/') !== -1) {
+          const buf = new Uint8Array(44 + 8000);const dv = new DataView(buf.buffer);
+          const w = (o, v) => dv.setUint16(o, v, true), dw = (o, v) => dv.setUint32(o, v, true);
+          buf.set([0x52,0x49,0x46,0x46], 0); dw(4, 36 + 8000); buf.set([0x57,0x41,0x56,0x45], 8);
+          buf.set([0x66,0x6d,0x74,0x20], 12); dw(16, 16); w(20, 1); w(22, 1); dw(24, 8000); dw(28, 8000); w(32, 1); w(34, 8);
+          buf.set([0x64,0x61,0x74,0x61], 36); dw(40, 8000);
+          return Promise.resolve(new Response(buf, { status: 200, headers: { 'Content-Type': 'audio/wav' } }));
+        }
+        return origFetch.apply(this, arguments);
+      };
+      const proto = HTMLMediaElement.prototype;
+      const store = new WeakMap();
+      Object.defineProperty(proto, 'src', {
+        configurable: true,
+        get() { return store.has(this) ? store.get(this) : ''; },
+        set(v) { store.set(this, String(v)); },
+      });
+      HTMLMediaElement.prototype.play = function() { this.dispatchEvent(new Event('play')); return Promise.resolve(); };
+      HTMLMediaElement.prototype.load = function() {};
+      window.__fireCanplay = function() { document.getElementById('audio').dispatchEvent(new Event('canplay')); };
+    })();
+  `;
+  const r = await runAsync('sleep', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const btn = document.getElementById('btnSleep');
+    const mode = () => localStorage.getItem('music_sleep_mode');
+    const out = { cycle: [] };
+    // 1) 连点 6 次遍历档位：关 → 15 → 30 → 45 → 60 → 播完当前曲 → 关
+    for (let i = 0; i < 6; i++) {
+      btn.click(); await wait(30);
+      out.cycle.push({ mode: mode(), title: btn.title, toast: document.getElementById('toast').textContent });
+    }
+    // 2) 置 after-track（再点 5 次回到该档）
+    for (let i = 0; i < 5; i++) { btn.click(); await wait(20); }
+    out.armed = { mode: mode(), title: btn.title, toast: document.getElementById('toast').textContent };
+    // 3) after-track 生效：ended → 暂停、不走 playNext（nowTitle 不变）、模式清除
+    const songA = { id: 'sleepA', platform: 'netease', title: 'sleep-song-a', artist: 'a', duration: 100, cover_url: '' };
+    const songB = { id: 'sleepB', platform: 'netease', title: 'sleep-song-b', artist: 'b', duration: 100, cover_url: '' };
+    playSong(songA); await wait(400); window.__fireCanplay(); await wait(100);
+    window.state.queue = [songA, songB]; window.state.currentIndex = 0;
+    out.beforeEnded = { title: document.getElementById('nowTitle').textContent };
+    document.getElementById('audio').dispatchEvent(new Event('ended'));
+    await wait(300);
+    out.afterEnded = {
+      paused: document.getElementById('audio').paused,
+      title: document.getElementById('nowTitle').textContent,
+      mode: mode(), toast: document.getElementById('toast').textContent,
+    };
+    // 清理队列，别污染本页后续断言
+    window.state.queue = []; window.state.currentIndex = -1;
+    // 4) 分钟档取代 after-track：关 → 15
+    btn.click(); await wait(30);
+    out.minute = { mode: mode(), title: btn.title };
+    // 收尾：关掉睡眠定时（mode 回关；从 15 需 5 步回到关）
+    btn.click(); await wait(20); btn.click(); await wait(20);
+    btn.click(); await wait(20); btn.click(); await wait(20);
+    btn.click(); await wait(20);
+    out.cleaned = { mode: mode() };
+    return out;
+  })()`, initJs);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  const modes = (s.cycle || []).map(c => c.mode);
+  want(JSON.stringify(modes) === JSON.stringify(['15','30','45','60','after-track','off']),
+       '连点 6 次遍历档位 [关,15,30,45,60,播完当前曲] → 回到关', modes);
+  const at = (s.cycle || [])[4] || {};
+  want(/播完|当前/.test(at.toast || '') && at.mode === 'after-track',
+       '第 5 档「播完当前曲」：toast 含播完/当前 + localStorage=after-track', at);
+  want(s.armed && s.armed.mode === 'after-track' && /播完|当前/.test(s.armed.title || ''),
+       'after-track 已武装：mode + 按钮标题反映档位', s.armed);
+  want(/sleep-song-a/.test(s.beforeEnded.title), '前置：队列第一首播放中', s.beforeEnded);
+  want(s.afterEnded.paused === true && /sleep-song-a/.test(s.afterEnded.title),
+       'after-track：ended → 暂停且未切下一首（nowTitle 不变）', s.afterEnded);
+  want(s.afterEnded.mode !== 'after-track' && (!s.afterEnded.mode || s.afterEnded.mode === 'off'),
+       'after-track 触发后模式已清除', s.afterEnded.mode);
+  want(/播完当前曲目|停止播放/.test(s.afterEnded.toast || ''),
+       'after-track 触发后 toast 提示已播完当前曲目并停止', s.afterEnded.toast);
+  want(s.minute && s.minute.mode === '15' && /15/.test(s.minute.title || ''),
+       '后续武装分钟档（15）取代 after-track 模式', s.minute);
+  want(!s.cleaned.mode || s.cleaned.mode === 'off', '收尾：睡眠定时已关闭', s.cleaned);
+}
+
+// =====================================================================
+// mini: 迷你播放器（B-13）
+// =====================================================================
+async function testMini() {
+  group('mini 迷你播放器');
+  const r = await runAsync('mini', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const bar = document.getElementById('playerBar');
+    const mt = document.getElementById('miniToggle');
+    const out = { before: { compact: bar.className, label: mt.getAttribute('aria-label') } };
+    if (typeof window.UIv2 !== 'object' || !window.UIv2.toggleMini) { out.noApi = true; return out; }
+    window.UIv2.toggleMini(); await wait(50);
+    out.mini = { compact: bar.className, label: mt.getAttribute('aria-label'), stored: localStorage.getItem('music_mini') };
+    window.UIv2.toggleMini(); await wait(50);
+    out.restored = { compact: bar.className, label: mt.getAttribute('aria-label'), stored: localStorage.getItem('music_mini') };
+    // 恢复路径：置 mini 后重载由 init 恢复——这里直接模拟：写 localStorage 再调内部恢复
+    localStorage.setItem('music_mini', '1');
+    if (typeof window.UIv2.restoreMini === 'function') window.UIv2.restoreMini();
+    out.restored2 = { compact: bar.className, stored: localStorage.getItem('music_mini') };
+    window.UIv2.toggleMini(); await wait(30);   // 收尾还原
+    out.cleaned = { compact: bar.className, stored: localStorage.getItem('music_mini') };
+    return out;
+  })()`);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(!s.noApi, 'UIv2.toggleMini 已暴露', s);
+  if (s.noApi) return;
+  want(/compact/.test(s.mini.compact), 'toggleMini → #playerBar 含 compact', s.mini);
+  want(s.mini.stored === '1', '迷你状态写入 localStorage music_mini=1', s.mini.stored);
+  want(/退出迷你/.test(s.mini.label || ''), '迷你下 miniToggle 标题切换为退出迷你模式', s.mini.label);
+  want(!/compact/.test(s.restored.compact) && s.restored.stored === '0',
+       '再次 toggleMini → 恢复正常条 + localStorage=0', s.restored);
+  want(/compact/.test(s.restored2.compact), 'init 可按 music_mini=1 恢复迷你状态', s.restored2);
+  want(!/compact/.test(s.cleaned.compact) && (!s.cleaned.stored || s.cleaned.stored === '0'),
+       '收尾：迷你模式已还原', s.cleaned);
+}
+
+// =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
@@ -1287,7 +1422,8 @@ const tests = { init: testInit, player: testPlayerControls, accent: testAccent, 
                 'src-badge': testSourceBadge, 'src-fallback': testFallbackNotice, 'src-toggle': testSourceToggles,
                 'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,
                 songmenu: testSongMenu, gridlist: testGridList, queue: testQueue, playlatch: testPlayLatch,
-                continue: testContinue, kbd: testKbd };
+                continue: testContinue, kbd: testKbd,
+                sleep: testSleep, mini: testMini };
 const selected = Object.keys(tests).filter(k => !ONLYS.length || ONLYS.some(o => k.includes(o)));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLYS.join(' ')); process.exit(2); }
 
