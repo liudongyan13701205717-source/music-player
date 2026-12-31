@@ -1891,6 +1891,7 @@ async function testShare() {
       btns: ['btnExportText','btnShareImage','btnShareNative'].map(id => !!document.getElementById(id)),
       sourceOptions: [...(document.getElementById('shareSource') ? document.getElementById('shareSource').options : [])].map(o => o.textContent) };
     out.text = UIv2.buildShareText([{title:'夜曲',artist:'周杰伦'},{title:'青花瓷',artist:'周杰伦'}]);
+    out.textNoArtist = UIv2.buildShareText([{title:'纯音乐',artist:''},{title:'夜曲',artist:'周杰伦'}]);
     await UIv2.exportText([{title:'夜曲',artist:'周杰伦'}], '我的收藏'); await wait(400);
     out.dl = (window.__dl || [])[0] || null; out.dlName = window.__anchorClicked || ''; out.clip = window.__clip;
     const canvas = await UIv2.renderShareCanvas([{title:'夜曲',artist:'周杰伦',cover_url:'http://x/a.jpg'},{title:'青花瓷',artist:'周杰伦',cover_url:''}], '我的收藏');
@@ -1904,6 +1905,7 @@ async function testShare() {
   want(s.section && s.btns.every(Boolean), '设置弹层有「分享与导出」区与三个按钮', s);
   want(s.sourceOptions.some(t => /收藏/.test(t)), '来源选择含「我的收藏」', s.sourceOptions);
   want(s.text === '夜曲 - 周杰伦\n青花瓷 - 周杰伦', 'buildShareText 生成「歌名 - 歌手」逐行文本', JSON.stringify(s.text));
+  want(s.textNoArtist === '纯音乐\n夜曲 - 周杰伦', 'buildShareText 无歌手时只输出歌名（不留悬空的「 - 」）', JSON.stringify(s.textNoArtist));
   want(s.dl && /text\/plain/.test(s.dl.type) && /夜曲 - 周杰伦/.test(s.dl.text || ''), '导出文本触发 .txt 下载且内容正确', s.dl);
   want(/收藏\.txt$/.test(s.dlName), '下载文件名含来源名 + .txt', s.dlName);
   want(s.clip && /夜曲/.test(s.clip), '导出文本同时写入剪贴板', s.clip);

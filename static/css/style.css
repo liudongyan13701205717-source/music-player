@@ -935,6 +935,41 @@ img { display: block; }
   color: var(--on-accent);
 }
 
+/* ===== 自定义下拉框（B-10 前的音质选择等）=====
+   原生 <select> 在 Windows 上展开后的选项面板是系统画的白底白字；
+   appearance:none 自绘箭头，option 显式配色，color-scheme 让系统面板也走深色。 */
+select, .dl-select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  min-height: 36px;
+  padding: 6px 32px 6px 12px;
+  background-color: var(--input-bg);
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2'><path d='M6 9l6 6 6-6'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 16px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-btn);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-14);
+  cursor: pointer;
+  color-scheme: dark;
+}
+[data-theme="light"] select, [data-theme="light"] .dl-select { color-scheme: light; }
+select:hover, .dl-select:hover { border-color: var(--accent); }
+select:focus-visible, .dl-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+select option, .dl-select option,
+select optgroup, .dl-select optgroup {
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+select option:checked, .dl-select option:checked { background: var(--accent); color: var(--on-accent); }
+select::-ms-expand { display: none; }
+@media (max-width: 767px) { select, .dl-select { min-height: 44px; } }
+
 /* 分享与导出区（B-10）：按钮带图标；移动端三枚并排不换行溢出则纵向堆叠 */
 .share-section { margin-top: 4px; }
 .share-btns { display: flex; gap: 6px; }

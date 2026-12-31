@@ -793,7 +793,7 @@
   // 数据：我的收藏 / 歌单（由 shareSource 选择）；输出：文本（下载 + 剪贴板）、
   // 封面拼图分享图（canvas，封面失败走占位块）、系统分享（Web Share API，不支持则隐藏）。
   function buildShareText(songs) {
-    return (songs || []).map(function (s) { return (s.title || '') + ' - ' + (s.artist || ''); }).join('\n');
+    return (songs || []).map(function (s) { var t = s.title || ''; var a = s.artist || ''; return a ? t + ' - ' + a : t; }).join('\n');
   }
 
   function _toast(msg) { if (typeof window.showToast === 'function') window.showToast(msg); }
@@ -815,7 +815,9 @@
   function _copyTextFallback(text) {
     try {
       var ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
-      document.body.appendChild(ta); ta.select(); var ok = document.execCommand('copy'); document.body.removeChild(ta); return ok;
+      document.body.appendChild(ta); var ok = false;
+      try { ta.select(); ok = document.execCommand('copy'); } finally { document.body.removeChild(ta); }
+      return ok;
     } catch (e) { return false; }
   }
 

@@ -1448,7 +1448,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       if (type !== 'mp4' && (!song.platform || song.platform === 'bilibili')) {
         modalHtml += '<div style="display:flex;align-items:center;gap:8px;margin:0 0 18px 0;justify-content:center;">';
         modalHtml += '<span style="color:var(--text-dim);font-size:0.85rem;">音质</span>';
-        modalHtml += '<select id="dlQualitySelect" style="background:var(--input-bg);color:var(--fg);border:1px solid var(--border);border-radius:8px;padding:6px 10px;font-size:0.85rem;">';
+        modalHtml += '<select id="dlQualitySelect" class="dl-select">';
         var _qnames = { '128': '标准 128k', '192': '高品 192k', '320': '无损 320k' };
         // 音质下限 128k（64k 档已移除）
         ['128', '192', '320'].forEach(function(q) {
