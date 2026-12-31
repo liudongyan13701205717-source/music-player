@@ -50,7 +50,9 @@
   }
   function closeNpSheet() {
     var sheet = document.getElementById('npSheet');
-    if (sheet) sheet.setAttribute('hidden', '');
+    // 从未打开 / 已关闭：完全 no-op（Escape 不得误关用户自己开着的歌词面板）
+    if (!sheet || sheet.hasAttribute('hidden')) return;
+    sheet.setAttribute('hidden', '');
     if (_npSyncTimer) { clearInterval(_npSyncTimer); _npSyncTimer = null; }
     // 打开时我们主动拉过歌词面板：关闭时把面板恢复到打开前的状态
     if (!_npLyricsWasOpen && typeof window.toggleLyricsPanel === 'function') {

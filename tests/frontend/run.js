@@ -1448,7 +1448,6 @@ async function testMobile() {
       out.drawerOpen = sb.classList.contains('open');
       const ql = sb.querySelector('.quick-link[data-view="search"]');
       out.linkH = ql ? Math.round(ql.getBoundingClientRect().height) : 0;
-      out.sbVisible = sb.classList.contains('open');
       // 抽屉内点导航 → 自动收起（且视图已切换）
       sb.querySelector('.quick-link[data-view="favorites"]').click();
       await wait(80);
@@ -1500,6 +1499,18 @@ async function testMobile() {
       out.hasClose = !!closeBtn;
       if (closeBtn) closeBtn.click();
       out.closed = sheet.hasAttribute('hidden');
+      // 回归：歌词面板开着但从未开过 npSheet → Escape 不得误关歌词面板
+      const panel = document.getElementById('lyricsPanel');
+      panel.style.display = 'block';                    // 模拟用户已通过 btnLyrics 打开
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      out.lyricsKeptAfterEsc = panel.style.display === 'block';
+      // npSheet 再开→关：歌词面板在打开前已存在 → 关闭后保持（_npLyricsWasOpen 还原逻辑）
+      document.getElementById('npExpand').click();
+      const sheet2 = document.getElementById('npSheet');
+      out.sheetReopened = !sheet2.hasAttribute('hidden');
+      sheet2.querySelector('[data-np-close]').click();
+      out.sheetClosedAgain = sheet2.hasAttribute('hidden');
+      out.lyricsKeptAfterSheet = panel.style.display === 'block';
       return out;
     })()`);
     if (!healthy(r2) || !r2.result) return;
@@ -1513,6 +1524,9 @@ async function testMobile() {
     want(n.hasLyrics === true, '#npSheet 含 #npLyrics 歌词容器', n.hasLyrics);
     want(n.pageW <= 375, '#npSheet 打开时无横向滚动 (scrollWidth=' + n.pageW + ')', n.pageW);
     want(n.hasClose === true && n.closed === true, '#npSheet 关闭按钮存在且可关闭', { hasClose: n.hasClose, closed: n.closed });
+    want(n.lyricsKeptAfterEsc === true, '歌词面板开着且从未开过 npSheet：Escape 不误关歌词面板', n.lyricsKeptAfterEsc);
+    want(n.sheetReopened === true && n.sheetClosedAgain === true, 'npSheet 可再次开合且正常关闭', { reopened: n.sheetReopened, closed: n.sheetClosedAgain });
+    want(n.lyricsKeptAfterSheet === true, 'npSheet 开合后歌词面板保持打开前状态（_npLyricsWasOpen 还原）', n.lyricsKeptAfterSheet);
 
     // ③ 卡片触达高度：渲染 3 张卡，每张 ≥ 44px
     const songs = [
