@@ -552,7 +552,7 @@ def get_bilibili_lyrics(bvid: str, aid: str = "") -> list:
         return []
 
 
-def get_lyrics_from_netease(artist: str, title: str) -> list:
+def get_lyrics_from_netease(artist: str, title: str, duration=None) -> list:
     """从网易云获取歌词（免费，无需登录）。
     修复：搜索候选须经 core.lyricmatch.pick_best_match 验证，绝不取第一首凑数。"""
     import requests as _req
@@ -588,8 +588,10 @@ def get_lyrics_from_netease(artist: str, title: str) -> list:
         candidates = []
         for s in songs[:5]:
             cand_artist = "/".join(a.get("name", "") for a in (s.get("artists") or s.get("ar") or []) if a.get("name")) or (s.get("artist") or "")
-            candidates.append({"title": s.get("name", ""), "artist": cand_artist, "_song": s})
-        best = pick_best_match(candidates, want_title, want_artist)
+            dur_ms = s.get("duration") or s.get("dt") or 0
+            candidates.append({"title": s.get("name", ""), "artist": cand_artist,
+                               "duration": (dur_ms / 1000.0) if dur_ms else None, "_song": s})
+        best = pick_best_match(candidates, want_title, want_artist, want_duration=duration)
         if not best:
             return []
         song_id = best["_song"].get("id")
@@ -653,7 +655,7 @@ def _parse_lrc(lrc_text: str) -> list:
     return lyrics
 
 
-def get_lyrics_from_qq(artist: str, title: str) -> list:
+def get_lyrics_from_qq(artist: str, title: str, duration=None) -> list:
     """从QQ音乐获取歌词。
     修复：搜索候选须经 core.lyricmatch.pick_best_match 验证，绝不取第一首凑数。"""
     import requests as _req
@@ -691,8 +693,10 @@ def get_lyrics_from_qq(artist: str, title: str) -> list:
         for s in songs[:5]:
             singers = s.get("singer") or []
             cand_artist = "/".join(x.get("name", "") for x in singers if x.get("name"))
-            candidates.append({"title": s.get("name", ""), "artist": cand_artist, "_song": s})
-        best = pick_best_match(candidates, want_title, want_artist)
+            dur_s = s.get("interval") or 0
+            candidates.append({"title": s.get("name", ""), "artist": cand_artist,
+                               "duration": float(dur_s) if dur_s else None, "_song": s})
+        best = pick_best_match(candidates, want_title, want_artist, want_duration=duration)
         if not best:
             return []
         songmid = best["_song"].get("mid")
@@ -789,7 +793,7 @@ def get_bilibili_subtitle(bvid: str) -> list:
         return []
 
 
-def get_lyrics_multi(artist: str, title: str) -> list:
+def get_lyrics_multi(artist: str, title: str, duration=None) -> list:
     """多源歌词：依次尝试QQ音乐、网易云。
     命中时把所选候选记到 last_matched（title/artist），供路由层透出给 UI。"""
     for func in [get_lyrics_from_qq, get_lyrics_from_netease]:
@@ -797,7 +801,7 @@ def get_lyrics_multi(artist: str, title: str) -> list:
             func.last_matched = None
         except AttributeError:
             pass
-        lyrics = func(artist, title)
+        lyrics = func(artist, title, duration)
         if lyrics:
             get_lyrics_multi.last_matched = getattr(func, "last_matched", None) or {"title": "", "artist": ""}
             return lyrics

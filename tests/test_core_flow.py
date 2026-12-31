@@ -464,7 +464,7 @@ def test_lyrics_endpoint_cache_and_net(client, monkeypatch):
     import routes.lyrics as rl
     import sources.bilibili as blib
     fixed = [{"time": 12.5, "text": "第一句"}, {"time": 18.0, "text": "第二句"}]
-    monkeypatch.setattr(blib, "get_lyrics_multi", lambda a, t: fixed)
+    monkeypatch.setattr(blib, "get_lyrics_multi", lambda a, t, duration=None: fixed)
     # 缓存未命中 → 网络源，且回写缓存
     r = client.get("/api/lyrics?song_id=bilibili_BV1lyric1&artist=甲&title=歌")
     assert r.status_code == 200
@@ -477,7 +477,7 @@ def test_lyrics_endpoint_cache_and_net(client, monkeypatch):
     d2 = r2.get_json()
     assert d2["success"] is True and d2["lyrics"] == fixed and d2["source"] == "cache"
     # 无歌词 → success False 但 HTTP 200
-    monkeypatch.setattr(blib, "get_lyrics_multi", lambda a, t: [])
+    monkeypatch.setattr(blib, "get_lyrics_multi", lambda a, t, duration=None: [])
     r3 = client.get("/api/lyrics?song_id=bilibili_BV1lyricNONE&artist=乙&title=曲")
     assert r3.status_code == 200
     d3 = r3.get_json()

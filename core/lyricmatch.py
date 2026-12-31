@@ -271,11 +271,37 @@ def title_similarity(a: str, b: str) -> float:
     return difflib.SequenceMatcher(None, ka, kb).ratio()
 
 
-def pick_best_match(candidates, want_title: str, want_artist: str):
+def _duration_ok(want_dur, cand_dur):
+    """时长一致性。B 站视频常含片头/片尾 → 视频可比歌曲长 0~25s，但不应更短。
+
+    want_dur: 视频时长（秒）; cand_dur: 候选歌曲时长（秒）。任一缺失 → None（无法判断，不惩罚）。
+    返回 (ok: bool|None, penalty: float)
+    """
+    try:
+        w = float(want_dur)
+        c = float(cand_dur)
+    except (TypeError, ValueError):
+        return None, 0.0
+    if w <= 0 or c <= 0:
+        return None, 0.0
+    diff = w - c
+    if abs(diff) <= 15:           # 几乎一致（不同版本/裁剪片头片尾的正常差异）
+        return True, 0.0
+    if -45 <= diff < -15:         # 视频略短：可能剪了片头，轻罚
+        return False, 0.25
+    if diff < -45:                # 视频明显更短 → 是剪辑/片段，不是完整歌曲
+        return False, 1.0
+    if diff > 90:                 # 视频明显更长 → 合集 / 串烧 / 大量口播
+        return False, 0.5
+    return False, 0.2             # 长 15~90s：live/慢版/片尾，轻罚
+
+
+def pick_best_match(candidates, want_title: str, want_artist: str, want_duration=None):
     """从候选中选最优匹配；不达门槛返回 None（宁缺勿错）。
 
-    Score = 0.6*title_sim + 0.4*artist_sim；
-    返回最优仅当 title_sim >= 0.6 且（歌手匹配 或 title_sim >= 0.9）。
+    Score = 0.6*title_sim + 0.4*artist_sim - duration_penalty；
+    返回最优仅当 title_sim >= 0.6 且（歌手匹配 或 title_sim >= 0.9）且时长不冲突。
+    时长校验（want_duration 给出时）能挡住"同名但完全不同的一首歌"（如钢琴版/翻唱/片段）。
     平局取第一个。
     """
     if not candidates:
@@ -295,11 +321,57 @@ def pick_best_match(candidates, want_title: str, want_artist: str):
         a_sim = _artist_similarity(want_a, cand_artist)
         if not (a_sim >= 0.6 or t_sim >= 0.9):
             continue
-        score = 0.6 * t_sim + 0.4 * a_sim
+        dur_ok, pen = _duration_ok(want_duration, cand.get("duration"))
+        if dur_ok is False and pen >= 0.5:
+            continue                      # 明显对不上：视频短一截或超长合集
+        score = 0.6 * t_sim + 0.4 * a_sim - pen
         if score > best_score:
             best_score = score
             best = cand
     return best
+
+
+def lyric_confidence(matched, want_title="", want_artist=""):
+    """0-1 置信度：标题匹配 0.6 + 歌手匹配 0.4（无信息时取中间值 0.7）。
+
+    want_title/want_artist 可能是 B 站原始噪声标题（"周杰伦-夜曲「…」"）+ UP 主名，
+    先经 parse_video_title 解析出真歌手再比，否则会把正确匹配算成低置信。
+    """
+    if not matched:
+        return 0.0
+    try:
+        pt, pa = parse_video_title(want_title or "", want_artist or "")
+    except Exception:
+        pt, pa = want_title, want_artist
+    if not pt:
+        pt = clean_title(want_title, want_artist) or want_title or ""
+    if not pa:
+        pa = clean_artist(want_artist)
+    t = title_similarity(pt, str(matched.get("title") or "")) if pt else 0.7
+    a = _artist_similarity(pa, str(matched.get("artist") or "")) if pa else 0.5
+    return round(max(0.0, min(1.0, 0.6 * t + 0.4 * a)), 3)
+
+
+# 纯音乐 / 无歌词的歌词正文特征（命中则视为"没有可用歌词"，绝不当作歌词展示）
+_NO_LYRIC_PATTERNS = (
+    "此歌曲为没有填词的纯音乐", "纯音乐，请欣赏", "这首歌没有歌词", "暂无歌词",
+    "该歌曲为纯音乐", "instrumental", "纯音乐请欣赏", "没有填词的纯音乐",
+)
+
+
+def is_useless_lyrics(lyrics):
+    """歌词是否等于没有：空 / 仅 1-2 行 / 文字命中"纯音乐无歌词"特征。"""
+    if not lyrics:
+        return True
+    texts = [str(x.get("text") or "").strip() for x in lyrics if isinstance(x, dict)]
+    texts = [t for t in texts if t]
+    if not texts:
+        return True
+    joined = " ".join(texts).lower()
+    for pat in _NO_LYRIC_PATTERNS:
+        if pat.lower() in joined:
+            return True
+    return False
 
 
 def _artist_similarity(want_artist: str, cand_artist: str) -> float:

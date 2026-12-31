@@ -292,7 +292,7 @@ def test_lyrics_route_returns_matched_title(client, monkeypatch):
     """/api/lyrics 响应携带 matched_title/matched_artist（UI 展示匹配到了哪首）"""
     import sources.bilibili as blib
 
-    def fake_multi(artist, title):
+    def fake_multi(artist, title, duration=None):
         # 模拟真实 get_lyrics_multi：命中时把所选候选记到 last_matched
         fake_multi.last_matched = {"title": "夜曲", "artist": "周杰伦"}
         return [{"time": 1.0, "text": "行"}]
@@ -413,3 +413,102 @@ def test_lyrics_sources_use_parse_video_title(monkeypatch):
     q = (seen.get("params") or {}).get("s", "")
     assert "周杰伦" in q and "夜曲" in q
     assert "索性自挂东南枝" not in q and "「" not in q
+
+
+# ===========================================================================
+# T-C3：时长校验 / 纯音乐检测 / 置信度
+# ===========================================================================
+from core.lyricmatch import _duration_ok, is_useless_lyrics, lyric_confidence  # noqa: E402
+
+
+class TestDurationGate:
+    @pytest.mark.parametrize("video,song,want_ok", [
+        (226, 237, True),   # 视频≈歌（不同版本/裁剪片头）
+        (237, 226, True),
+        (240, 240, True),
+        (60, 237, False),   # 视频短一截 → 片段/试听，拒绝
+        (400, 237, False),  # 视频超长 → 合集/口播，拒绝
+    ])
+    def test_duration_ok(self, video, song, want_ok):
+        ok, _pen = _duration_ok(video, song)
+        assert ok is want_ok
+
+    def test_missing_duration_is_neutral(self):
+        assert _duration_ok(226, None) == (None, 0.0)
+        assert _duration_ok(None, 226) == (None, 0.0)
+
+    def test_short_video_penalised_harder_than_long(self):
+        _, p_short = _duration_ok(60, 237)
+        _, p_long = _duration_ok(400, 237)
+        assert p_short > p_long
+
+    def test_pick_rejects_mismatched_duration(self):
+        from core.lyricmatch import pick_best_match
+        cands = [
+            {"title": "夜曲", "artist": "周杰伦", "duration": 60},    # 同名但只有 60 秒
+            {"title": "夜曲", "artist": "周杰伦", "duration": 237},
+        ]
+        best = pick_best_match(cands, "夜曲", "周杰伦", want_duration=226)
+        assert best["duration"] == 237
+
+    def test_pick_without_duration_keeps_old_behaviour(self):
+        from core.lyricmatch import pick_best_match
+        cands = [{"title": "夜曲", "artist": "周杰伦"}]
+        assert pick_best_match(cands, "夜曲", "周杰伦") == cands[0]
+
+
+class TestUselessLyrics:
+    @pytest.mark.parametrize("lyrics,useless", [
+        ([], True),
+        ([{"time": 0, "text": "此歌曲为没有填词的纯音乐，请您欣赏"}], True),
+        ([{"time": 0, "text": "纯音乐，请欣赏"}], True),
+        ([{"time": 0, "text": ""}], True),
+        ([{"time": 0, "text": "一行"}], False),                      # 只有 1 行但有内容 → 仍算歌词
+        ([{"time": 0, "text": "一群嗜血的蚂蚁"}, {"time": 5, "text": "被腐肉所吸引"}], False),
+    ])
+    def test_is_useless(self, lyrics, useless):
+        assert is_useless_lyrics(lyrics) is useless
+
+
+class TestConfidence:
+    def test_exact_match_high(self):
+        c = lyric_confidence({"title": "夜曲", "artist": "周杰伦"}, "周杰伦-夜曲", "周杰伦")
+        assert c >= 0.9
+
+    def test_wrong_song_low(self):
+        c = lyric_confidence({"title": "别的歌", "artist": "别的歌手"}, "周杰伦-夜曲", "周杰伦")
+        assert c < 0.5
+
+    def test_missing_match_zero(self):
+        assert lyric_confidence(None, "夜曲", "周杰伦") == 0.0
+
+
+def test_api_lyrics_passes_duration_and_confidence(client, monkeypatch):
+    """路由把 duration 传给匹配器，并在响应里带 confidence；纯音乐结果被过滤。"""
+    import sources.bilibili as blib
+    captured = {}
+
+    def fake_multi(artist, title, duration=None):
+        captured["duration"] = duration
+        fake_multi.last_matched = {"title": "夜曲", "artist": "周杰伦"}
+        return [{"time": 1.0, "text": "一群嗜血的蚂蚁"}, {"time": 4.0, "text": "被腐肉所吸引"}]
+
+    monkeypatch.setattr(blib, "get_lyrics_multi", fake_multi)
+    r = client.get("/api/lyrics?song_id=bilibili_BVtc3a&artist=%E5%91%A8%E6%9D%B0%E4%BC%A6&title=%E5%A4%9C%E6%9B%B2&duration=226")
+    d = r.get_json()
+    assert captured["duration"] == 226.0
+    assert d["success"] is True and d["confidence"] >= 0.9
+    assert d["matched_title"] == "夜曲"
+
+
+def test_api_lyrics_filters_instrumental(client, monkeypatch):
+    import sources.bilibili as blib
+
+    def fake_multi(artist, title, duration=None):
+        fake_multi.last_matched = {"title": "纯音乐", "artist": "某"}
+        return [{"time": 0, "text": "此歌曲为没有填词的纯音乐，请您欣赏"}]
+
+    monkeypatch.setattr(blib, "get_lyrics_multi", fake_multi)
+    r = client.get("/api/lyrics?song_id=bilibili_BVtc3b&artist=%E5%91%A8%E6%9D%B0%E4%BC%A6&title=%E5%A4%9C%E6%9B%B2")
+    d = r.get_json()
+    assert d["success"] is False and d["lyrics"] == [] and d["confidence"] == 0.0

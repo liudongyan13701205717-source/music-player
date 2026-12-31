@@ -25,6 +25,7 @@ def api_lyrics():
     song_id = request.args.get("song_id", "")
     artist = request.args.get("artist", "")
     title = request.args.get("title", "")
+    duration = request.args.get("duration", type=float)   # 视频时长（秒），参与候选评分
     bvid = _extract_bvid(song_id)
 
     # 缓存优先（仅对有效 bvid 查询）
@@ -32,16 +33,25 @@ def api_lyrics():
         cached = get_cached_lyrics(bvid)
         if cached:
             return jsonify({"success": True, "lyrics": cached, "source": "cache", "msg": "",
-                            "matched_title": "", "matched_artist": ""})
+                            "matched_title": "", "matched_artist": "", "confidence": 0.8})
 
     # 网络多源
     matched = {"title": "", "artist": ""}
     try:
         from sources.bilibili import get_lyrics_multi
-        lyrics = get_lyrics_multi(artist, title)
+        lyrics = get_lyrics_multi(artist, title, duration)
         matched = getattr(get_lyrics_multi, "last_matched", None) or {"title": "", "artist": ""}
     except Exception:
         lyrics = []
+
+    # 纯音乐/空词/占位词不算歌词（宁可显示"暂无"，也不把"此歌曲为纯音乐"当歌词）
+    try:
+        from core.lyricmatch import is_useless_lyrics, lyric_confidence
+        if lyrics and is_useless_lyrics(lyrics):
+            lyrics = []
+        conf = lyric_confidence(matched, title, artist) if lyrics else 0.0
+    except Exception:
+        conf = 0.0
 
     if lyrics:
         if bvid:
@@ -51,10 +61,11 @@ def api_lyrics():
                 pass
         return jsonify({"success": True, "lyrics": lyrics, "source": "netease", "msg": "",
                         "matched_title": matched.get("title", ""),
-                        "matched_artist": matched.get("artist", "")})
+                        "matched_artist": matched.get("artist", ""),
+                        "confidence": conf})
 
     return jsonify({"success": False, "lyrics": [], "source": "", "msg": "未找到匹配歌词",
-                    "matched_title": "", "matched_artist": ""})
+                    "matched_title": "", "matched_artist": "", "confidence": 0.0})
 
 
 @bp.route("/api/lyrics/feedback", methods=["POST"])

@@ -1836,7 +1836,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
       var sid = song._bvid || song.id || '';
       apiFetch(API + '/lyrics?song_id=' + encodeURIComponent(sid) +
         '&artist=' + encodeURIComponent(song.artist || '') +
-        '&title=' + encodeURIComponent(song.title || '')).then(r => r.json()).then(d => {
+        '&title=' + encodeURIComponent(song.title || '') +
+        (song.duration ? '&duration=' + encodeURIComponent(song.duration) : '')).then(r => r.json()).then(d => {
         var panel = document.getElementById('lyricsPanel');
         if (!panel) return;
         // 歌词来源提示：展示实际匹配到的歌（错词时用户可反馈清缓存）
@@ -1847,8 +1848,9 @@ window.__APP_VERSION = "20260606-commercial-polish";
             src = document.createElement('div');
             src.id = 'lyricsMatched';
             src.style.cssText = 'font-size:0.7rem;color:var(--text-dim);opacity:0.7;margin:-4px 0 6px 0;';
+            var confTxt = (typeof d.confidence === 'number' && d.confidence < 0.7) ? ' · 置信度低' : '';
             src.innerHTML = '歌词来源：' + escapeHtml(d.matched_title) +
-              (d.matched_artist ? ' - ' + escapeHtml(d.matched_artist) : '') +
+              (d.matched_artist ? ' - ' + escapeHtml(d.matched_artist) : '') + confTxt +
               ' <a href="javascript:void(0)" id="lyricsFbLink" style="font-size:0.68rem;margin-left:6px;">不对？反馈</a>';
             var head = panel.querySelector('div');
             if (head && head.nextSibling) panel.insertBefore(src, head.nextSibling);
