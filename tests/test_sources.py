@@ -55,7 +55,7 @@ class TestBilibiliProviderBehaviourUnchanged:
         sentinel = [{"id": "bilibili_BV1sentinel", "title": "哨兵", "artist": "a"}]
         captured = {}
 
-        def fake_search(query, limit=10):
+        def fake_search(query, limit=10, page=1):
             captured["query"], captured["limit"] = query, limit
             return sentinel
 

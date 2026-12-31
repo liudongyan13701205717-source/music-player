@@ -2223,6 +2223,65 @@ async function testSyncCache() {
 }
 
 // =====================================================================
+// T-G 无限滚动：滚到底自动加载下一页（拦截 fetch 构造分页响应）
+// =====================================================================
+async function testInfiniteScroll() {
+  group('infinite 无限滚动');
+  const initJs = `
+    (() => {
+      window.__pages = [];
+      const origFetch = window.fetch;
+      window.fetch = function(u, o) {
+        const url = String(u);
+        const m = url.match(/[?&]page=([0-9]+)/);
+        if (url.indexOf('/api/search?') !== -1) {
+          const page = m ? parseInt(m[1], 10) : 1;
+          window.__pages.push(page);
+          const n = page < 3 ? 20 : 3;
+          const results = [];
+          for (let i = 0; i < n; i++) results.push({ id: 'bilibili_BVis' + page + '_' + i, _bvid: 'BVis' + page + '_' + i, platform: 'bilibili', title: 'p' + page + '歌' + i, artist: 'a', duration: 200, cover_url: '' });
+          return Promise.resolve(new Response(JSON.stringify({ results, total: n, page, has_more: page < 3, cached: false }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return origFetch.apply(this, arguments);
+      };
+    })();
+  `;
+  const r = await runAsync('infinite', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const out = {};
+    const b = document.getElementById('searchBox');
+    b.value = '周杰伦'; b.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
+    await wait(900);
+    out.page1Cards = document.querySelectorAll('#songList .song-card').length;
+    out.pagesAfterFirst = (window.__pages || []).slice();
+    out.sentinel = !!document.getElementById('searchSentinel');
+    out.dbg = { page: state.searchPage, hasMore: state.searchHasMore, loading: state.searchLoading, view: state.currentView, q: state.searchQuery };
+    // 模拟滚到底：直接调 loadMoreSearch 两次
+    loadMoreSearch(); await wait(700);
+    out.page2Cards = document.querySelectorAll('#songList .song-card').length;
+    out.pagesAfterSecond = (window.__pages || []).slice();
+    loadMoreSearch(); await wait(700);
+    out.page3Cards = document.querySelectorAll('#songList .song-card').length;
+    out.pagesAfterThird = (window.__pages || []).slice();
+    out.hasMoreEnd = state.searchHasMore;
+    out.endHint = (document.getElementById('searchMoreHint') || {}).textContent || '';
+    // 去重：第 3 页后再请求不应增加卡片（has_more false）
+    loadMoreSearch(); await wait(300);
+    out.pagesFinal = (window.__pages || []).slice();
+    return out;
+  })()`, initJs + DEV_INIT);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  if (r.exceptions) console.log('  EXC:', JSON.stringify(r.exceptions).slice(0, 500));
+  want(s.page1Cards === 20, '第 1 页 20 张卡', s.page1Cards);
+  want(s.sentinel === true, '有下一页时渲染哨兵元素', s.sentinel);
+  console.log('  DBG', JSON.stringify(s.dbg), 'urls=', JSON.stringify(s.urls2 || s.urls));
+  want(s.page2Cards === 40 && s.pagesAfterSecond.includes(2), '加载第 2 页后追加到 40 张', { cards: s.page2Cards, pages: s.pagesAfterSecond });
+  want(s.page3Cards === 43 && s.pagesAfterThird.includes(3), '第 3 页 3 条 → 43 张', { cards: s.page3Cards, pages: s.pagesAfterThird });
+  want(s.hasMoreEnd === false && /到底/.test(s.endHint), '没有更多时显示「已经到底啦」且不再请求', { hasMore: s.hasMoreEnd, hint: s.endHint, pages: s.pagesFinal });
+}
+
+// =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
@@ -2232,7 +2291,7 @@ const tests = { init: testInit, player: testPlayerControls, accent: testAccent, 
                 'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,
                 songmenu: testSongMenu, gridlist: testGridList, queue: testQueue, playlatch: testPlayLatch,
                 continue: testContinue, kbd: testKbd,
-                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons, share: testShare, viz3: testViz3, 'float-lyrics': testFloatLyrics, smart: testSmart, notetag: testNoteTag, 'sync-cache': testSyncCache };
+                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons, share: testShare, viz3: testViz3, 'float-lyrics': testFloatLyrics, smart: testSmart, notetag: testNoteTag, 'sync-cache': testSyncCache, infinite: testInfiniteScroll };
 const selected = Object.keys(tests).filter(k => !ONLYS.length || ONLYS.some(o => k.includes(o)));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLYS.join(' ')); process.exit(2); }
 

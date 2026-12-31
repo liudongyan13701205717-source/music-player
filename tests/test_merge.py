@@ -92,7 +92,8 @@ class TestRoundRobin:
 
     def test_response_shape_unchanged(self, two_sources):
         d = agg.search_all("q", 10)
-        assert set(d.keys()) == {"results", "total"}
+        assert set(d.keys()) >= {"results", "total"}   # v2.0.0 起追加 has_more/page（无限滚动）
+        assert d["page"] == 1 and d["has_more"] in (True, False)
         assert d["total"] == len(d["results"])
 
     def test_play_url_is_stripped(self, monkeypatch):
@@ -169,11 +170,11 @@ class TestDisabledAndFailures:
             def search(self, query, limit=10):
                 raise RuntimeError("down")
         monkeypatch.setattr(agg, "get_providers", lambda enabled_only=True: [_Boom("a", []), _Boom("b", [])], raising=False)
-        assert agg.search_all("q", 10) == {"results": [], "total": 0}
+        assert agg.search_all("q", 10) == {"results": [], "total": 0, "has_more": False, "page": 1}
 
     def test_no_enabled_sources_returns_empty(self, monkeypatch):
         monkeypatch.setattr(agg, "get_providers", lambda enabled_only=True: [], raising=False)
-        assert agg.search_all("q", 10) == {"results": [], "total": 0}
+        assert agg.search_all("q", 10) == {"results": [], "total": 0, "has_more": False, "page": 1}
 
 
 # ---------------------------------------------------------------------------
@@ -184,6 +185,6 @@ class TestUsesRegistry:
         seen = []
         real = get_providers()
         for p in real:
-            monkeypatch.setattr(type(p), "search", lambda self, q, limit=10, _n=p.name: (seen.append(_n) or []))
+            monkeypatch.setattr(type(p), "search", lambda self, q, limit=10, page=1, _n=p.name: (seen.append(_n) or []))
         agg.search_all("q", 10)
         assert seen == [p.name for p in real]

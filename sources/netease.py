@@ -46,10 +46,12 @@ class NeteaseProvider(SourceProvider):
     display_name = "网易云音乐"
 
     # ---------------------------------------------------------------- search
-    def search(self, query, limit=10):
+    def search(self, query, limit=10, page=1):
         try:
+            # 分页：网易云用 offset（page 从 1 起）
+            offset = max(0, (int(page or 1) - 1) * int(limit))
             r = request_with_retry(requests.get, _SEARCH_URL,
-                                   params={"type": 1, "limit": int(limit), "s": query},
+                                   params={"type": 1, "limit": int(limit), "offset": offset, "s": query},
                                    headers=_headers(), timeout=_TIMEOUT)
             data = r.json()
         except Exception as e:  # noqa: BLE001

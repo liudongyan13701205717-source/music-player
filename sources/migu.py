@@ -65,10 +65,10 @@ class MiguProvider(SourceProvider):
         return parts[0], ""
 
     # ------------------------------------------------------------------ search
-    def search(self, query, limit=10):
+    def search(self, query, limit=10, page=1):
         try:
             r = request_with_retry(requests.get, _SEARCH_URL, params={
-                "text": query, "pageNo": 1, "pageSize": int(limit), "isCopyright": 1, "sort": 1,
+                "text": query, "pageNo": int(page or 1), "pageSize": int(limit), "isCopyright": 1, "sort": 1,
                 "searchSwitch": json.dumps({"song": 1, "album": 0, "singer": 0, "tag": 0, "lyric": 0}),
             }, headers=_SEARCH_HEADERS, timeout=_TIMEOUT)
             data = r.json()

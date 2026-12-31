@@ -296,24 +296,90 @@ window.__APP_VERSION = "20260606-commercial-polish";
       state._searched = true;
       state.searchResults = [];
       document.getElementById('songList').innerHTML = '<div class="empty-state"><svg class="ic empty-ic pulse"><use href="#i-search"/></svg><p>正在搜索并过滤不可播放歌曲...</p><p style="font-size:12px;color:var(--text-dim);margin-top:6px">首次搜索会慢一点，后续同类结果会走缓存</p></div>';
-      apiFetch(API + '/search?q=' + encodeURIComponent(q) + '&limit=20').then(r => {
+      // 无限滚动状态
+      state.searchPage = 1; state.searchHasMore = true; state.searchLoading = false; state.searchQuery = q;
+      apiFetch(API + '/search?q=' + encodeURIComponent(q) + '&limit=20&page=1').then(r => {
         if (r._blocked) {
           return null;
         }
         return r.json();
       }).then(d => {
-        if (!d) return;
-        if (!d.results) {
+        if (!d || state.searchQuery !== q) return;
+        if (!d.results || !d.results.length) {
           document.getElementById('songList').innerHTML = '<div class="empty-state"><span class="icon">😩</span><p>未找到结果</p></div>';
           return;
         }
         state.searchResults = d.results;
         state.queue = d.results;
         state.currentIndex = -1;
+        state.searchHasMore = d.has_more !== false;
         renderSongs(d.results);
+        _ensureSearchSentinel(d.has_more !== false);
         if (d.cached) showToast('已使用缓存结果，加载更快');
       }).catch(() => {
         document.getElementById('songList').innerHTML = '<div class="empty-state"><span class="icon">😩</span><p>搜索失败，请稍后再试</p><p style="font-size:12px;color:var(--text-dim);margin-top:6px">可能是B站接口波动或网络超时</p></div>';
+      });
+    }
+    // ===== 无限滚动：滚到底自动加载下一页 =====
+    var _searchObserver = null;
+    function _ensureSearchSentinel(hasMore) {
+      var list = document.getElementById('songList');
+      if (!list) return;
+      var old = document.getElementById('searchSentinel'); if (old) old.remove();
+      var hint = document.getElementById('searchMoreHint'); if (hint) hint.remove();
+      if (!hasMore) {
+        var end = document.createElement('div');
+        end.id = 'searchMoreHint'; end.className = 'search-more-hint';
+        end.textContent = state.searchResults && state.searchResults.length ? '已经到底啦' : '';
+        if (end.textContent) list.appendChild(end);
+        return;
+      }
+      var sent = document.createElement('div');
+      sent.id = 'searchSentinel'; sent.className = 'search-sentinel'; sent.setAttribute('aria-hidden', 'true');
+      list.appendChild(sent);
+      if (!_searchObserver && 'IntersectionObserver' in window) {
+        _searchObserver = new IntersectionObserver(function (entries) {
+          if (entries.some(function (e) { return e.isIntersecting; })) loadMoreSearch();
+        }, { root: document.getElementById('mainContent') || null, rootMargin: '200px' });
+      }
+      if (_searchObserver) _searchObserver.observe(sent);
+      else {
+        // 无 IntersectionObserver：点按钮加载
+        sent.textContent = '加载更多';
+        sent.style.cssText = 'text-align:center;padding:16px;color:var(--accent);cursor:pointer;';
+        sent.onclick = loadMoreSearch;
+      }
+    }
+    window.loadMoreSearch = loadMoreSearch;
+    function loadMoreSearch() {
+      if (state.searchLoading || !state.searchHasMore || !state.searchQuery) return;
+      if (state.currentView !== 'search') return;
+      state.searchLoading = true;
+      var sent = document.getElementById('searchSentinel');
+      if (sent) { sent.innerHTML = '<span class="search-loading"><svg class="ic empty-ic pulse"><use href="#i-search"/></svg> 加载中…</span>'; }
+      var q = state.searchQuery, nextPage = (state.searchPage || 1) + 1;
+      apiFetch(API + '/search?q=' + encodeURIComponent(q) + '&limit=20&page=' + nextPage).then(function (r) { return r._blocked ? null : r.json(); }).then(function (d) {
+        state.searchLoading = false;
+        if (!d || state.searchQuery !== q) return;
+        if (d.results && d.results.length) {
+          // 去重合并（按 id）
+          var have = {}; (state.searchResults || []).forEach(function (s) { have[s.id] = 1; });
+          var fresh = d.results.filter(function (s) { return !have[s.id]; });
+          state.searchPage = nextPage;
+          state.searchResults = (state.searchResults || []).concat(fresh);
+          state.queue = state.searchResults;
+          if (fresh.length) renderSongs(fresh, true);
+          state.searchHasMore = d.has_more !== false && fresh.length > 0;
+          _ensureSearchSentinel(state.searchHasMore);
+          if (!fresh.length && state.searchHasMore) loadMoreSearch();   // 整页重复 → 再翻一页
+        } else {
+          state.searchHasMore = false;
+          _ensureSearchSentinel(false);
+        }
+      }).catch(function () {
+        state.searchLoading = false;
+        var s2 = document.getElementById('searchSentinel');
+        if (s2) { s2.innerHTML = '<span class="search-retry">加载失败，点击重试</span>'; s2.onclick = loadMoreSearch; }
       });
     }
     document.getElementById('searchBox').addEventListener('keydown', e => {
@@ -434,13 +500,20 @@ window.__APP_VERSION = "20260606-commercial-polish";
       return ' <span class="source-badge" data-source="' + escapeHtml(p) + '" style="margin-left:6px;font-size:0.68rem;padding:1px 6px;border-radius:4px;background:rgba(102,126,234,0.18);color:var(--text-dim);">' + escapeHtml(sourceDisplayName(p)) + '</span>';
     }
 
-    function renderSongs(songs) {
+    function renderSongs(songs, append) {
       const list = document.getElementById('songList');
       if (!songs || songs.length === 0) {
-        list.innerHTML = '<div class="empty-state"><span class="icon">😩</span><p>未找到结果</p></div>';
+        if (!append) list.innerHTML = '<div class="empty-state"><span class="icon">😩</span><p>未找到结果</p></div>';
         return;
       }
-      list.innerHTML = '';
+      if (!append) {
+        list.innerHTML = '';
+      } else {
+        // 追加模式：先摘掉哨兵与提示，渲染完再放回底部
+        var sent = document.getElementById('searchSentinel'); if (sent) sent.remove();
+        var more = document.getElementById('searchMoreHint'); if (more) more.remove();
+        var empty = list.querySelector('.empty-state'); if (empty) empty.remove();
+      }
       // 澶氶€夋ā寮忥細椤堕儴鏄剧ず涓嬭浇鎸夐挳+清空鎸夐挳
       if (state.multiSelectMode) {
         var dlBar = document.createElement('div');

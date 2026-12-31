@@ -1512,3 +1512,10 @@ select::-ms-expand { display: none; }
 /* 一键清空按钮 */
 .clear-btn.danger { border-color: var(--danger, #ef4444); color: var(--danger, #ef4444); }
 .clear-btn.danger:hover { background: var(--danger, #ef4444); color: #fff; }
+
+/* ===== 无限滚动哨兵 / 提示 ===== */
+.search-sentinel { display: flex; justify-content: center; align-items: center; min-height: 56px; width: 100%; }
+.search-more-hint { text-align: center; padding: 18px 0 28px; color: var(--text-dim); font-size: var(--fs-12); }
+.search-loading { display: inline-flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: var(--fs-13); }
+.search-loading .ic { width: 16px; height: 16px; }
+.search-retry { color: var(--accent); cursor: pointer; font-size: var(--fs-13); padding: 12px; }

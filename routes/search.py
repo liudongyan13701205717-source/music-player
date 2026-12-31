@@ -306,14 +306,20 @@ def api_search():
     if not query:
         return jsonify({"error": "请输入搜索关键词"}), 400
     limit = min(request.args.get("limit", 20, type=int), 50)
-    cache_key = f"{query.lower()}::{limit}"
+    page = max(1, min(request.args.get("page", 1, type=int), 20))   # 无限滚动：最多 20 页
+    cache_key = f"{query.lower()}::{limit}::{page}"
     cached = _SEARCH_RESULT_CACHE.get(cache_key)
     if cached and time.time() - cached.get("ts", 0) < _SEARCH_RESULT_TTL:
         results = _cache_clone(cached.get("results", []))
+        data = {"has_more": cached.get("has_more", True)}
     else:
         fetch_limit = min(max(limit * 3, 30), 50)
         try:
-            data = search_all(query, fetch_limit)
+            try:
+                data = search_all(query, fetch_limit, page)
+            except TypeError:
+                data = search_all(query, fetch_limit)   # 旧签名（测试桩/旧版聚合器）
+
             results = _filter_playable_songs(data.get("results", []), target_limit=limit, max_workers=6)
             _record_search(True)
         except Exception as e:
@@ -324,7 +330,7 @@ def api_search():
             enrich_covers(results, max_workers=8)
         except Exception:
             pass
-        _SEARCH_RESULT_CACHE[cache_key] = {"ts": time.time(), "results": _cache_clone(results)}
+        _SEARCH_RESULT_CACHE[cache_key] = {"ts": time.time(), "results": _cache_clone(results), "has_more": bool(data.get("has_more"))}
         _cache_trim(_SEARCH_RESULT_CACHE, _SEARCH_RESULT_CACHE_MAX, _SEARCH_RESULT_TTL)
     if results and user_id:
         song_ids = [s.get("id", "") for s in results if s.get("id")]
@@ -343,4 +349,5 @@ def api_search():
     elif results and not user_id:
         for song in results:
             song["favorited"] = False
-    return jsonify({"results": results, "total": len(results), "cached": bool(cached)})
+    has_more = bool(data.get("has_more")) if page > 1 else True   # 第 1 页默认允许继续翻
+    return jsonify({"results": results, "total": len(results), "cached": bool(cached), "page": page, "has_more": has_more})

@@ -302,3 +302,50 @@ def test_recommend_extends_via_search_excluding_heard(client, monkeypatch):
     ids = [s["id"] for s in r.get_json()["songs"]]
     assert "bilibili_BVnew1" in ids
     assert "bilibili_BVrecA" not in ids and "bilibili_BVrecF" not in ids and "netease_99" not in ids
+
+
+# ---------------------------------------------------------------------------
+# T-G 无限滚动：/api/search 支持 page，各源透传；has_more 正确
+# ---------------------------------------------------------------------------
+def test_search_page_passthrough_and_has_more(client, monkeypatch):
+    import core.aggregator as agg
+    calls = []
+    def fake_search_all(query, limit=20, page=1):
+        calls.append((query, limit, page))
+        # 第 1、2 页满页，第 3 页只有 1 条
+        if page < 3:
+            return {"results": [{"id": f"bilibili_BVp{page}_{i}", "title": f"s{page}-{i}", "artist": "a"} for i in range(limit)],
+                    "total": limit, "has_more": True, "page": page}
+        return {"results": [{"id": "bilibili_BVp3_0", "title": "last", "artist": "a"}], "total": 1, "has_more": False, "page": page}
+    monkeypatch.setattr(agg, "search_all", fake_search_all)
+    import routes.search as rs
+    # 路由模块级 from core.aggregator import search_all → 要 patch 路由里的名字
+    monkeypatch.setattr(rs, "search_all", fake_search_all)
+    monkeypatch.setattr(rs, "_filter_playable_songs", lambda songs, target_limit, max_workers: songs[:target_limit])
+    monkeypatch.setattr(rs, "enrich_covers", lambda songs, max_workers: None)
+    rs._SEARCH_RESULT_CACHE.clear()
+    r1 = client.get("/api/search?q=夜曲&page=1&limit=5")
+    assert r1.status_code == 200 and r1.get_json()["page"] == 1 and r1.get_json()["has_more"] is True
+    r2 = client.get("/api/search?q=夜曲&page=2&limit=5")
+    assert r2.get_json()["page"] == 2
+    r3 = client.get("/api/search?q=夜曲&page=3&limit=5")
+    assert r3.get_json()["has_more"] is False
+    assert [c[2] for c in calls] == [1, 2, 3]
+
+
+def test_search_has_more_computed_in_aggregator(monkeypatch):
+    import core.aggregator as agg
+    class Src:
+        name = "fake"; display_name = "fake"
+        def search(self, q, limit=10, page=1):
+            return [{"id": f"f_{page}_{i}", "title": f"t{i}", "artist": "a"} for i in range(limit)]
+    class SrcShort:
+        name = "short"; display_name = "short"
+        def search(self, q, limit=10, page=1):
+            return [{"id": f"s_{page}_{i}", "title": f"x{i}", "artist": "b"} for i in range(2)]
+    monkeypatch.setattr(agg, "get_providers", lambda enabled_only=True: [Src()])
+    full = agg.search_all("q", 5, 1)
+    assert full["has_more"] is True and full["page"] == 1
+    monkeypatch.setattr(agg, "get_providers", lambda enabled_only=True: [SrcShort()])
+    short = agg.search_all("q", 5, 2)
+    assert short["has_more"] is False and short["page"] == 2

@@ -157,7 +157,7 @@ def _make_session():
     return session
 
 
-def search_bilibili(query: str, limit: int = 10) -> list:
+def search_bilibili(query: str, limit: int = 10, page: int = 1) -> list:
     """搜索B站视频中的音乐（B站搜索 + 过滤 + 自动降级兜底）
 
     说明：部分中文关键词（例如“晴天”）在严格模式（tids=3 + typename白名单）下可能被全部过滤成0。
@@ -279,7 +279,18 @@ def search_bilibili(query: str, limit: int = 10) -> list:
                 return []
             return (data.get('data') or {}).get('result') or []
 
-        # 4层降级：0→1→2→3，每层翻2页
+        page = max(1, int(page or 1))
+        if page > 1:
+            # 翻页（无限滚动第 2 页起）：不做 4 层降级，直接取该页的无限制结果
+            # （第 1 页已用最宽的 level 跑过；降级只会把同页重复拿一遍）
+            for v in _call_search(1, page=page):
+                item = _filter_and_build(v, 3)
+                if item:
+                    results.append(item)
+                    if len(results) >= limit:
+                        break
+            return results
+        # 第 1 页：4层降级 0→1→2→3，每层翻2页
         for level in range(4):
             if level > 0:
                 _random_delay(0.05, 0.15)  # 降级时加短延迟
@@ -821,9 +832,9 @@ class BilibiliProvider(SourceProvider):
     name = "bilibili"
     display_name = "哔哩哔哩"
 
-    def search(self, query, limit=10):
+    def search(self, query, limit=10, page=1):
         try:
-            return search_bilibili(query, limit) or []
+            return search_bilibili(query, limit, page) or []
         except Exception as e:  # noqa: BLE001
             print(f"[Source:bilibili] Error: {e}")
             return []

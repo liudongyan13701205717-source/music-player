@@ -24,12 +24,16 @@ def _norm_key(song):
     return (norm(song.get("title")), norm(song.get("artist")))
 
 
-def search_all(query: str, limit: int = 20):
-    """搜索所有启用平台，轮转合并、去重，返回 {"results": [...], "total": n}"""
+def search_all(query: str, limit: int = 20, page: int = 1):
+    """搜索所有启用平台，轮转合并、去重，返回 {"results": [...], "total": n, "has_more": bool}"""
     per_source = []
     for src in get_providers(enabled_only=True):
         try:
-            results = src.search(query, limit) or []
+            try:
+                results = src.search(query, limit, page) or []
+            except TypeError:
+                # 旧签名的 provider（不接受 page）→ 只取第 1 页
+                results = src.search(query, limit) or []
         except Exception as e:  # noqa: BLE001
             print(f"[Source:{src.name}] Error: {e}")
             results = []
@@ -65,4 +69,6 @@ def search_all(query: str, limit: int = 20):
         seen[key] = clean
         unique.append(clean)
 
-    return {"results": unique[:limit], "total": len(unique)}
+    # has_more：任一源返回了满页 → 可能还有下一页（前端无限滚动据此决定继续）
+    has_more = any(len(x) >= limit for x in per_source) and len(unique) >= limit
+    return {"results": unique[:limit], "total": len(unique), "has_more": has_more, "page": page}
