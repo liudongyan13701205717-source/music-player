@@ -238,7 +238,7 @@ const AUDIO_STUB = `
     ended() { document.getElementById('audio').dispatchEvent(new Event('ended')); },
   };
   window.__msHandlers = {};
-  const mk = () => ({ setActionHandler(a, f) { window.__msHandlers[a] = f; }, metadata: null });
+  const mk = () => ({ setActionHandler(a, f) { window.__msHandlers[a] = f; }, metadata: null, setPositionState(s) { window.__msPos = s; } });
   Object.defineProperty(navigator, 'mediaSession', { configurable: true, get() { return window.__ms || (window.__ms = mk()); } });
 })();
 `;
@@ -2282,6 +2282,46 @@ async function testInfiniteScroll() {
 }
 
 // =====================================================================
+// F12 通知栏歌词（MediaSession position state；默认关）
+// =====================================================================
+async function testNotifLyrics() {
+  group('notiflrc 通知栏歌词');
+  const r = await runAsync('notiflrc', `(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const out = {};
+    const a = document.getElementById('audio'); a.src = 'blob:test'; window.__stub.duration = 200;
+    const tg = document.getElementById('notifLyricsToggle');
+    out.toggleExists = !!tg;
+    out.defaultOff = tg ? tg.checked : null;
+    // 默认关：播放 + tick → 不应调 setPositionState
+    a.play(); window.__stub.time = 10; window.__stub.tick(); await wait(50);
+    out.posWhenOff = window.__msPos === undefined ? 'none' : 'set';
+    // 开
+    tg.checked = true; tg.dispatchEvent(new Event('change', { bubbles: true })); await wait(50);
+    out.lsOn = localStorage.getItem('music_notif_lyrics');
+    window.__stub.time = 20; window.__stub.tick(); await wait(50);
+    out.posWhenOn = window.__msPos ? { hasDuration: typeof window.__msPos.duration === 'number', position: window.__msPos.position } : null;
+    // 关
+    tg.checked = false; tg.dispatchEvent(new Event('change', { bubbles: true })); await wait(50);
+    window.__msPos = undefined; window.__stub.time = 30; window.__stub.tick(); await wait(50);
+    out.posWhenOffAgain = window.__msPos === undefined ? 'none' : 'set';
+    out.lsOff = localStorage.getItem('music_notif_lyrics');
+    // 幂等
+    UIv2.initNotifLyrics(); UIv2.initNotifLyrics();
+    out.idempotent = true;
+    return out;
+  })()`, AUDIO_STUB + DEV_INIT);
+  if (!healthy(r) || !r.result) return;
+  const s = r.result;
+  want(s.toggleExists === true, '设置弹层有通知栏歌词开关', s.toggleExists);
+  want(s.defaultOff === false, '默认关闭', s.defaultOff);
+  want(s.posWhenOff === 'none', '关闭时不调用 setPositionState', s.posWhenOff);
+  want(s.lsOn === '1' && s.posWhenOn && s.posWhenOn.hasDuration && s.posWhenOn.position === 20, '开启后 setPositionState 收到 duration/position', { ls: s.lsOn, pos: s.posWhenOn });
+  want(s.posWhenOffAgain === 'none' && s.lsOff === '0', '再关闭后停止并写回存储', { pos: s.posWhenOffAgain, ls: s.lsOff });
+  want(s.idempotent === true, 'initNotifLyrics 幂等', s.idempotent);
+}
+
+// =====================================================================
 // 主流程
 // =====================================================================
 const tests = { init: testInit, player: testPlayerControls, accent: testAccent, views: testViews, schedule: testSchedule,
@@ -2291,7 +2331,7 @@ const tests = { init: testInit, player: testPlayerControls, accent: testAccent, 
                 'dl-vis': testDownloadButtonVisibility, 'nedl': testNeteaseDownload,
                 songmenu: testSongMenu, gridlist: testGridList, queue: testQueue, playlatch: testPlayLatch,
                 continue: testContinue, kbd: testKbd,
-                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons, share: testShare, viz3: testViz3, 'float-lyrics': testFloatLyrics, smart: testSmart, notetag: testNoteTag, 'sync-cache': testSyncCache, infinite: testInfiniteScroll };
+                sleep: testSleep, mini: testMini, mobile: testMobile, icons: testIcons, share: testShare, viz3: testViz3, 'float-lyrics': testFloatLyrics, smart: testSmart, notetag: testNoteTag, 'sync-cache': testSyncCache, infinite: testInfiniteScroll, notiflrc: testNotifLyrics };
 const selected = Object.keys(tests).filter(k => !ONLYS.length || ONLYS.some(o => k.includes(o)));
 if (!selected.length) { console.error('没有匹配的测试分组: ' + ONLYS.join(' ')); process.exit(2); }
 

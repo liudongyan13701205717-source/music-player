@@ -1393,6 +1393,60 @@
     });
   })();
 
+
+  // ===== F12 通知栏歌词（MediaSession position state + 可选通知；默认关）=====
+  var _notifInited = false;
+  function notifLyricsOn() {
+    try { return localStorage.getItem('music_notif_lyrics') === '1'; } catch (e) { return false; }
+  }
+  function _notifCurrentLine() {
+    var a = document.getElementById('audio');
+    var t = a ? a.currentTime : 0;
+    var lines = document.querySelectorAll('#lyricsContent .lyric-line');
+    var best = '';
+    for (var i = 0; i < lines.length; i++) {
+      var ts = parseFloat(lines[i].dataset.time);
+      if (!isNaN(ts) && t >= ts) best = lines[i].textContent || ''; else break;
+    }
+    return best.trim();
+  }
+  var _notifLastLine = null;
+  function initNotifLyrics() {
+    var toggle = document.getElementById('notifLyricsToggle');
+    if (toggle) {
+      toggle.checked = notifLyricsOn();
+      if (!_notifInited) toggle.addEventListener('change', function () {
+        try { localStorage.setItem('music_notif_lyrics', toggle.checked ? '1' : '0'); } catch (e) {}
+      });
+    }
+    if (_notifInited) return;
+    _notifInited = true;
+    var a = document.getElementById('audio');
+    if (!a) return;
+    a.addEventListener('timeupdate', function () {
+      if (!notifLyricsOn()) return;
+      try {
+        var ms = navigator.mediaSession;
+        if (ms && ms.setPositionState && isFinite(a.duration) && a.duration > 0) {
+          ms.setPositionState({ duration: a.duration, playbackRate: a.playbackRate, position: Math.min(a.currentTime, a.duration) });
+        }
+        var line = _notifCurrentLine();
+        if (line && line !== _notifLastLine && ms && 'metadata' in ms) {
+          _notifLastLine = line;
+          var meta = ms.metadata;
+          var title = (document.getElementById('nowTitle') || {}).textContent || '';
+          var artist = (document.getElementById('nowArtist') || {}).textContent || '';
+          // 用 MediaMetadata 把当前歌词行带进系统面板（artist 字段前缀），不另发通知
+          if (window.MediaMetadata) {
+            ms.metadata = new MediaMetadata({ title: line, artist: artist ? artist + ' · ' + title : title,
+              artwork: meta && meta.artwork ? meta.artwork : [] });
+          }
+        }
+      } catch (e) {}
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initNotifLyrics); else initNotifLyrics();
+
   window.UIv2 = {
     toggleSettings: toggleSettings,
     openPop: openPop,
@@ -1431,6 +1485,7 @@
     exportData: exportData,
     importData: importData,
     refreshCacheInfo: refreshCacheInfo,
-    clearData: clearData
+    clearData: clearData,
+    initNotifLyrics: initNotifLyrics
   };
 })();
