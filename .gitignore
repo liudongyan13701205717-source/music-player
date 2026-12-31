@@ -38,3 +38,4 @@ client_data/
 
 # 前端真实浏览器冒烟测试的截图（本地产物，不入库）
 tests/frontend/shots/
+release/
