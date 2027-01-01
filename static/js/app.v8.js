@@ -42,6 +42,10 @@ window.__APP_VERSION = "20260606-commercial-polish";
           // 椤甸潰闅愯棌锛氳褰曞綋鍓嶆挱鏀剧姸鎬?
           wasPlayingBeforeHide = !audio.paused && audio.src;
           if (wasPlayingBeforeHide) {
+            // 关键：后台/锁屏时 Android Chrome 会挂起 AudioContext（音频走 WebAudio 图），
+            // 必须恢复；配合 mediaSession.playbackState='playing' 才能后台续播
+            try { var _c = window.__audioCtx; if (_c && _c.state === 'suspended') _c.resume().catch(function(){}); } catch(e) {}
+            try { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing'; } catch(e) {}
           // 璁剧疆濯掍綋浼氳瘽锛堣绯荤粺鐭ラ亾杩欐槸涓€涓鍦ㄦ挱鏀剧殑濯掍綋锛?
           try {
               if ('mediaSession' in navigator) {
@@ -86,6 +90,11 @@ window.__APP_VERSION = "20260606-commercial-polish";
           navigator.mediaSession.setActionHandler('stop', function() { audio.pause(); });
         } catch(e) {}
       }
+      // playbackState 同步：Chrome Android 后台续播 WebAudio 的判定依据
+      try {
+        audio.addEventListener('play', function() { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing'; });
+        audio.addEventListener('pause', function() { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused'; });
+      } catch(e) {}
     })();
 
     // ===== 宸ュ叿鍑芥暟 =====
@@ -1010,6 +1019,13 @@ window.__APP_VERSION = "20260606-commercial-polish";
     });
     // 睡眠定时器
     document.getElementById('btnSleep').addEventListener('click', cycleSleepTimer);
+
+    // 可视化：⋯菜单直达可视化层（与点封面等效）
+    var _btnViz = document.getElementById('btnViz');
+    if (_btnViz) _btnViz.addEventListener('click', function () {
+      switchPlayerPanel(1);
+      var mp = document.getElementById('playerMorePop'); if (mp) mp.hidden = true;
+    });
     // B-9: 下载记录按类型过滤
     var _dlFilter = document.getElementById('dlTypeFilter');
     if (_dlFilter) _dlFilter.addEventListener('change', function() { if (state.currentView === 'downloads') loadDownloadRecords(); });
@@ -1612,6 +1628,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       showToast('正在获取音频链接 ' + (song.title || sid));
       var startTime = Date.now();
       
+      if (_isMobileUA()) { _mobileDirectDownload(url, song); return; }
       var xhr = new XMLHttpRequest();
       xhr.open('GET', url, true);
       xhr.setRequestHeader('X-Device-Id', getDeviceId());   // 下载记录按设备分桶
@@ -1648,7 +1665,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
           setTimeout(function() { URL.revokeObjectURL(blobUrl); try { document.body.removeChild(a); } catch(e) {} }, 5000);
           var elapsed = Math.round((Date.now() - startTime) / 1000);
           var sizeMB = (blob.size / 1048576).toFixed(1);
-          showToast('下载完成: ' + (song.title || sid) + ' (' + sizeMB + 'MB, ' + elapsed + '秒)');
+          showToast('已保存到浏览器下载目录: ' + (song.title || sid) + ' (' + sizeMB + 'MB)');
         } else {
           showToast('⚠️ 这首歌暂时无法下载，可能已下架或B站限制');
         }
@@ -1716,6 +1733,14 @@ window.__APP_VERSION = "20260606-commercial-polish";
       });
     }
     
+    // 移动端（手机浏览器/WebView）blob <a download> 不可靠（iOS Safari/WebView 常静默失败），
+    // 改走原生下载：直链带 Content-Disposition，浏览器自己存到系统下载目录
+    function _isMobileUA() { return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent); }
+    function _mobileDirectDownload(url, song) {
+      showToast('已开始下载「' + (song.title || '') + '」，完成后在系统下载目录/通知栏查看');
+      window.location.assign(url);
+    }
+
     function _downloadFile(taskId, song, isAudio, fileToken) {
       var songTitle = song.title || 'video';
       showToast('正在下载文件 ' + songTitle);
@@ -1723,6 +1748,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       var title = (song.title || 'video').replace(/[^a-zA-Z0-9\u4e00-\u9fff _-]/g, '').substring(0, 40);
       var filename = title + '.' + ext;
       var fileUrl = API + '/download/file?task_id=' + encodeURIComponent(taskId);
+      if (_isMobileUA()) { _mobileDirectDownload(fileUrl, song); return; }
       if (fileToken) fileUrl += '&file_token=' + encodeURIComponent(fileToken);
       
       // 鐢?<a> 鏍囩鐩存帴涓嬭浇锛岄伩鍏?XHR blob 鍦?Cloudflare 100绉掕秴鏃朵笅鏂紑杩炴帴
@@ -1942,16 +1968,6 @@ window.__APP_VERSION = "20260606-commercial-polish";
         // 歌词来源提示：展示实际匹配到的歌（错词时用户可反馈清缓存）
         var src = document.getElementById('lyricsMatched');
         if (src) src.remove();
-        if (!(d.success && d.lyrics && d.lyrics.length) && window.UIv2 && UIv2.transcribeCurrent) {
-          // 歌词库都没有 → 本地转写兜底（需用户在设置里开启，且后端装了 faster-whisper）
-          try { UIv2.transcribeCurrent().then(function (r) { if (r && r.lyrics && r.lyrics.length) {
-            var panel2 = document.getElementById('lyricsPanel'); var c2 = document.getElementById('lyricsContent');
-            if (c2) { c2.innerHTML = ''; r.lyrics.forEach(function (l) { var dv = document.createElement('div'); dv.className = 'lyric-line'; dv.dataset.time = l.time; dv.textContent = l.text; c2.appendChild(dv); }); }
-            if (panel2) panel2.style.display = 'block'; startLyricHighlight();
-            showToast('歌词来自本地转写（准确率有限）');
-            if (window.UIv2 && UIv2.openNpSheet) { try { UIv2.closeNpSheet(); } catch (e) {} }
-          } }); } catch (e) {}
-        }
         if (d.success && d.lyrics && d.lyrics.length > 0) {
           if (d.matched_title) {
             src = document.createElement('div');
@@ -2308,10 +2324,10 @@ window.__APP_VERSION = "20260606-commercial-polish";
 
   function getAudioGraph() {
     if (audioCtx) return { ctx: audioCtx, gain: audioGainNode, analyser: analyser, eq: { low: eqLow, mid: eqMid, high: eqHigh } };
-    var AC = window.AudioContext || window.webkitAudioContext;
+    var AC = window.AudioContext || window.webkitAudioContext; window.__audioCtx = null; // 挂到 window 供后台 resume 用
     if (!AC) return null;
     try {
-      audioCtx = new AC();
+      audioCtx = new AC(); window.__audioCtx = audioCtx;
       var source = audioCtx.createMediaElementSource(audio);
       eqLow = audioCtx.createBiquadFilter(); eqLow.type = 'lowshelf'; eqLow.frequency.value = 200;
       eqMid = audioCtx.createBiquadFilter(); eqMid.type = 'peaking'; eqMid.frequency.value = 1000; eqMid.Q.value = 1;

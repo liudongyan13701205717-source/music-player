@@ -92,6 +92,20 @@ body{background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSyst
     </div>
   </div>
 
+  <div class="section" id="securityNotice" style="max-width:760px;margin:28px auto 0;">
+    <div style="font-size:1.15rem;font-weight:700;margin:0 0 10px">🛡 安装时出现安全警告？</div>
+    <p style="color:#9ca3af;line-height:1.7;font-size:0.95rem;">
+      本项目是个人开源软件，<b>没有购买商业代码签名证书、也没有应用商店备案</b>，所以各系统会出示安全提示。安装包经 GitHub Actions 全量测试后发布，可对照 Release 里的 SHA256SUMS.txt 核对文件完整性。
+    </p>
+    <ul style="color:#9ca3af;line-height:1.8;font-size:0.95rem;">
+      <li><b>Windows</b>：蓝色 SmartScreen 弹窗 → 点「更多信息」→「仍要运行」。</li>
+      <li><b>浏览器下载警告</b>（“通常不会下载此文件”）：点下载栏的下拉箭头 →「保留」。新发布文件都会提示，随下载量增加自动消失。</li>
+      <li><b>macOS</b>：首次右键 →「打开」（不要直接双击）。</li>
+      <li><b>Android</b>：提示“未备案/未知来源”是国内手机系统对新装应用的例行检查 → 允许本次安装即可；Play Protect 联网扫描警告可选“不扫描”。</li>
+      <li><b>Linux</b>：AppImage 首次运行 <code>chmod +x</code>；deb 用 <code>sudo dpkg -i</code>。</li>
+    </ul>
+  </div>
+
   <div style="font-size:1.15rem;font-weight:700;margin:26px 0 14px">🗂 站点资源下载（管理员发布）</div>
   <div class="download-grid" id="downloadGrid">
     <div class="empty-state"><div class="icon">加载中...</div></div>

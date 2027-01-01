@@ -264,22 +264,41 @@ def search_bilibili(query: str, limit: int = 10, page: int = 1) -> list:
                     f"&search_type=video&order=totalrank&duration=0&page={page}&page_size={ps}"
                 )
 
-            r = subprocess.run([
-                _get_curl(), '-sL', '--max-time', '8', '--compressed',
-                '-H', f'User-Agent: {_random_ua()}',
-                '-H', 'Referer: https://www.bilibili.com/',
-                '-H', 'Origin: https://www.bilibili.com',
-                '-H', 'Accept: application/json, text/plain, */*',
-                '-H', 'Accept-Language: zh-CN,zh;q=0.9,en;q=0.8',
-                '-H', f'Cookie: {cookie_header}',
-                url
-            ], capture_output=True, text=True, timeout=20,
-               creationflags=_SUBPROCESS_FLAGS)
+            headers = {
+                'User-Agent': _random_ua(),
+                'Referer': 'https://www.bilibili.com/',
+                'Origin': 'https://www.bilibili.com',
+                'Accept': 'application/json, text/plain, */*',
+                'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+                'Cookie': cookie_header,
+            }
+            body = None
+            # requests 为主：Android(APK 内置 Python) 没有 curl 子进程可调，
+            # 之前在这类环境 B 站搜索直接失败（"手机版无法加载B站音乐"）。
+            try:
+                import requests as _rq
+                resp = _rq.get(url, headers=headers, timeout=8)
+                body = resp.text
+            except Exception:
+                body = None
+            # curl 回退（requests 异常时）
+            if not (body or '').strip():
+                try:
+                    import subprocess as _sp
+                    cmd = [_get_curl(), '-sL', '--max-time', '8', '--compressed']
+                    for k, v in headers.items():
+                        cmd += ['-H', f'{k}: {v}']
+                    cmd.append(url)
+                    r = _sp.run(cmd, capture_output=True, text=True, timeout=20,
+                                creationflags=_SUBPROCESS_FLAGS)
+                    body = r.stdout or ''
+                except Exception:
+                    return []
 
-            if not (r.stdout or '').strip():
+            if not (body or '').strip():
                 return []
 
-            data = json.loads(r.stdout)
+            data = json.loads(body)
             if data.get('code') != 0:
                 return []
             return (data.get('data') or {}).get('result') or []

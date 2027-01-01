@@ -1,6 +1,8 @@
 package com.musicaggregator.app;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
@@ -18,6 +20,13 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         if (!Python.isStarted()) {
             Python.start(new AndroidPlatform(this));
+        }
+
+        // 前台服务：锁屏/后台时保住进程，WebView 音频不中断
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(new Intent(this, PlayService.class));
+        } else {
+            startService(new Intent(this, PlayService.class));
         }
 
         webView = new WebView(this);

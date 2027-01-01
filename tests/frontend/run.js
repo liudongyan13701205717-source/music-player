@@ -2184,7 +2184,7 @@ async function testSyncCache() {
     const wait = ms => new Promise(r => setTimeout(r, ms));
     const out = {};
     document.getElementById('settingsBtn').click(); await wait(300);
-    out.section = !!document.getElementById('syncSection');
+    out.section = !!document.getElementById('shareSection');
     out.btns = ['syncExportBtn','syncImportBtn','importFileInput'].map(id => !!document.getElementById(id));
     out.aria = [document.getElementById('syncExportBtn'), document.getElementById('syncImportBtn')].map(b => b ? (b.getAttribute('aria-label') || '') : '');
     // 导出：拦截下载 + 读取 blob 内容
@@ -2213,7 +2213,7 @@ async function testSyncCache() {
   })()`, DEV_INIT);
   if (!healthy(r) || !r.result) return;
   const s = r.result;
-  want(s.section && s.btns.every(Boolean), '设置弹层有「数据同步」区与导出/导入按钮', s);
+  want(s.section && s.btns.every(Boolean), '设置弹层有「导出与同步」区与导出/导入按钮', s);
   want(s.aria.every(a => a.length > 0), '导出/导入按钮有 aria-label', s.aria);
   want(s.dlName === 'music-export.json', '导出下载 music-export.json', s.dlName);
   want(s.exportShape && s.exportShape.version === 1 && s.exportShape.has, '导出 JSON 含 version/favorites/playlists/play_stats/device_id', s.exportShape);

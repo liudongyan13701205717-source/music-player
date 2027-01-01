@@ -1440,44 +1440,6 @@
   })();
 
 
-  // ===== 可选本地歌词转写（faster-whisper）：默认关；后端可用才启用开关 =====
-  function asrEnabled() { try { return localStorage.getItem('music_asr_lyrics') === '1'; } catch (e) { return false; } }
-  function initAsrLyrics() {
-    var tg = document.getElementById('asrLyricsToggle'), st = document.getElementById('asrStatus');
-    if (!tg) return;
-    var f = (typeof window.apiFetch === 'function') ? window.apiFetch : function (u) { return fetch(u); };
-    f('/api/transcribe/status').then(function (r) { return r.json(); }).then(function (d) {
-      if (d && d.available) {
-        tg.disabled = false; tg.checked = asrEnabled();
-        if (st) st.textContent = '组件已就绪' + (d.model_loaded ? '（模型：' + d.model_loaded + '）' : '（首次使用会下载模型）');
-      } else {
-        tg.disabled = true; tg.checked = false;
-        if (st) st.textContent = (d && d.note) || '未安装';
-      }
-    }).catch(function () { tg.disabled = true; });
-    if (!tg.__asrBound) {
-      tg.__asrBound = true;
-      tg.addEventListener('change', function () { try { localStorage.setItem('music_asr_lyrics', tg.checked ? '1' : '0'); } catch (e) {} });
-    }
-  }
-  // 歌词库全部没拿到时的兜底：用本地模型转写当前流
-  function transcribeCurrent() {
-    if (!asrEnabled()) return Promise.resolve(null);
-    var a = document.getElementById('audio');
-    var src = a && a.src ? String(a.src) : '';
-    var i = src.indexOf('/api/stream/');
-    if (i < 0) return Promise.resolve(null);
-    var path = src.slice(i);
-    var st = document.getElementById('asrStatus');
-    if (st) st.textContent = '正在本地转写…（可能需要数十秒）';
-    var f = (typeof window.apiFetch === 'function') ? window.apiFetch : function (u, o) { return fetch(u, o); };
-    return f('/api/transcribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: path }) })
-      .then(function (r) { return r.json(); }).then(function (d) {
-        if (st) st.textContent = d && d.success ? ('转写完成：' + (d.lyrics || []).length + ' 行') : ((d && d.error) || '转写失败');
-        return d && d.success ? d : null;
-      }).catch(function () { if (st) st.textContent = '转写失败'; return null; });
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initAsrLyrics); else initAsrLyrics();
 
   window.UIv2 = {
     toggleSettings: toggleSettings,
@@ -1517,7 +1479,5 @@
     clearData: clearData,
     initNotifLyrics: initNotifLyrics,
     checkForUpdate: checkForUpdate,
-    initAsrLyrics: initAsrLyrics,
-    transcribeCurrent: transcribeCurrent
   };
 })();

@@ -249,8 +249,8 @@
 <details class="settings-group" open>
   <summary class="settings-group-title">常用<svg class="ic chev"><use href="#i-chevron-down"/></svg></summary>
   <div class="settings-group-body">
-<div class="pop-label">主题</div>
-    <div class="pop-row theme-row">
+<div class="pop-label">外观（主题 + 强调色）</div>
+<div class="pop-row theme-row">
       <button class="icon-btn" id="themeBtnDark" aria-label="深色主题" title="深色" onclick="setThemeMode('dark')"><svg class="ic"><use href="#i-moon"/></svg></button>
       <button class="icon-btn" id="themeBtnLight" aria-label="浅色主题" title="浅色" onclick="setThemeMode('light')"><svg class="ic"><use href="#i-sun"/></svg></button>
       <button class="icon-btn" id="themeBtnSystem" aria-label="跟随系统主题" title="跟随系统" onclick="setThemeMode('system')"><svg class="ic"><use href="#i-monitor"/></svg></button>
@@ -290,13 +290,7 @@
         <input type="checkbox" id="notifLyricsToggle" aria-label="在系统媒体面板显示当前歌词" />
         <span>在系统媒体面板/通知里显示当前歌词行（需浏览器支持 MediaSession；默认关闭）</span>
       </label>
-      <div class="pop-label">本地歌词转写（可选）</div>
-      <label class="sched-note toggle-row" style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0 0 6px 0;">
-        <input type="checkbox" id="asrLyricsToggle" aria-label="歌词库都没有时用本地模型转写" disabled />
-        <span>歌词库都没有时，用本机模型转写（占用 CPU，首次需下载模型，准确率有限）</span>
-      </label>
-      <div class="sched-note" id="asrStatus" aria-live="polite"></div>
-      <div class="pop-label">定时播放</div>
+            <div class="pop-label">定时播放</div>
       <div class="sched-row">
         <input type="time" id="schedTime" />
         <select id="schedSource">
@@ -319,22 +313,16 @@
   <summary class="settings-group-title">数据与关于<svg class="ic chev"><use href="#i-chevron-down"/></svg></summary>
   <div class="settings-group-body">
 <div class="share-section" id="shareSection">
-      <div class="pop-label">导出</div>
+      <div class="pop-label">导出与同步</div>
       <div class="sched-row">
         <select id="shareSource" aria-label="选择要导出的收藏或歌单"><option value="favorites">我的收藏</option></select>
       </div>
       <div class="sched-row share-btns">
-        <button id="btnExportText" class="sched-btn" aria-label="导出文本" title="导出为「歌名 - 歌手」文本并复制到剪贴板"><svg class="ic"><use href="#i-note"/></svg><span>导出文本</span></button>
-      </div>
-    </div>
-    <!-- F6 数据同步：整设备数据导出/导入（跨设备迁移、备份） -->
-    <div class="share-section" id="syncSection">
-      <div class="pop-label">数据同步</div>
-      <div class="sched-row share-btns">
+        <button id="btnExportText" class="sched-btn" aria-label="导出文本" title="导出为「歌名 - 歌手」文本并复制到剪贴板"><svg class="ic"><use href="#i-note"/></svg><span>文本</span></button>
         <button id="syncExportBtn" class="sched-btn" aria-label="导出全部数据" title="导出收藏、歌单、播放记录为 JSON"><svg class="ic"><use href="#i-download"/></svg><span>导出数据</span></button>
-        <button id="syncImportBtn" class="sched-btn" aria-label="导入数据" title="从导出的 JSON 或 M3U 文件导入（合并，不重复）"><svg class="ic"><use href="#i-upload"/></svg><span>导入数据</span></button>
+        <button id="syncImportBtn" class="sched-btn" aria-label="导入数据" title="从导出的 JSON 或 M3U 文件导入（合并，不重复）"><svg class="ic"><use href="#i-upload"/></svg><span>导入</span></button>
       </div>
-      <div class="sched-note">导出文件包含收藏、歌单、播放记录；导入时同名的歌单会合并，已有的歌曲自动跳过。</div>
+      <div class="sched-note">文本 = 歌名列表（可粘贴分享）；数据 = 收藏/歌单/记录 JSON 备份，导入合并不重复。</div>
     </div>
     <!-- 关于 / 更新检查（打包版没有 git，靠这里检查 GitHub Releases） -->
     <div class="share-section" id="dataMgmtSection">
@@ -376,6 +364,7 @@
       <button class="ctrl-btn" id="btnMode" aria-label="随机播放" title="播放模式（当前随机播放）"><svg class="ic"><use href="#i-shuffle"/></svg></button>
       <button class="ctrl-btn" id="btnSpeed" aria-label="倍速播放" title="倍速播放"><svg class="ic"><use href="#i-speed"/></svg><span class="speed-val">1x</span></button>
       <button class="ctrl-btn" id="btnSleep" aria-label="睡眠定时器" title="睡眠定时器"><svg class="ic"><use href="#i-moon"/></svg></button>
+      <button class="ctrl-btn" id="btnViz" aria-label="可视化" title="音乐可视化"><svg class="ic"><use href="#i-spark"/></svg></button>
       <button class="ctrl-btn" id="btnLyrics" aria-label="歌词" title="歌词"><svg class="ic"><use href="#i-lyrics"/></svg></button>
       <button class="ctrl-btn" id="btnFloatLyrics" aria-label="悬浮歌词" title="悬浮歌词（可拖动）"><svg class="ic"><use href="#i-float-lyrics"/></svg></button>
       <button class="ctrl-btn" id="btnABLoop" aria-label="A-B 循环" title="A-B 循环"><svg class="ic"><use href="#i-ab-loop"/></svg></button>

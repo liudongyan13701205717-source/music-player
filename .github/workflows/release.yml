@@ -106,7 +106,7 @@ jobs:
         run: |
           mkdir -p deb/DEBIAN deb/usr/local/bin
           cp -r dist/MusicAggregator/* deb/usr/local/bin/
-          printf 'Package: musicaggregator\nVersion: 2.0.2\nSection: sound\nPriority: optional\nArchitecture: amd64\nDepends: libasound2\nMaintainer: Fisher <fisher@localhost>\nDescription: 音乐聚合播放器桌面版\n 本地自托管的音乐聚合播放器。\n' > deb/DEBIAN/control
+          printf 'Package: musicaggregator\nVersion: 2.0.3\nSection: sound\nPriority: optional\nArchitecture: amd64\nDepends: libasound2\nMaintainer: Fisher <fisher@localhost>\nDescription: 音乐聚合播放器桌面版\n 本地自托管的音乐聚合播放器。\n' > deb/DEBIAN/control
           printf '#!/bin/sh\nexec /usr/local/bin/MusicAggregator/MusicAggregator "$@"\n' > deb/usr/local/bin/musicaggregator
           chmod +x deb/usr/local/bin/musicaggregator
           dpkg-deb --build deb MusicAggregator-linux-x64.deb
@@ -179,6 +179,9 @@ jobs:
         run: |
           mkdir -p release_assets
           find artifacts -type f -exec cp {} release_assets/ \;
+          # SHA256 校验和：下载后可核对文件完整性（安装包安全警告 ≠ 文件损坏）
+          cd release_assets && sha256sum * > SHA256SUMS.txt && cd ..
+          cat release_assets/SHA256SUMS.txt
           ls -la release_assets/
       - name: Create/Update Release
         env:
