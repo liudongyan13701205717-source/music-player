@@ -28,7 +28,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
     // 预缓冲优化: 减少缓冲延迟，实现秒播
     audio.buffered = audio.buffered || { length: 0, start: function() {}, end: function() {} };
     const eqBars = document.getElementById('eqBars');
-    let _downloadsEnabled = true;  // by /api/capabilities (packaged client build has no download component)
+    let _downloadsEnabled = true;  // Updated from /api/capabilities.
     window.__downloadsEnabled = true;  // window mirror for ui.v2.js (lexical binding is not readable cross-file)
 
     // ===== 鍚庡彴鎾斁淇濇寔锛圥akePlus/Tauri鎵撳寘搴旂敤鍒囧埌鍚庡彴鏃堕槻姝㈤煶棰戞殏鍋滐級 =====
@@ -1546,16 +1546,11 @@ window.__APP_VERSION = "20260606-commercial-polish";
           switchView(v);
       });
     });
-    // ===== 涓嬭浇鍏嶈矗澹版槑寮圭獥 =====
-    function showDownloadDisclaimer(song, type) {
-      var modalHtml = '<div class="modal-overlay" id="downloadDisclaimerModal" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:4000;display:flex;align-items:center;justify-content:center;">';
+    // ===== 下载设置 =====
+    function showDownloadSettings(song, type) {
+      var modalHtml = '<div class="modal-overlay" id="downloadSettingsModal" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:4000;display:flex;align-items:center;justify-content:center;">';
       modalHtml += '<div style="background:var(--card);padding:24px;border-radius:16px;max-width:420px;width:90%;box-shadow:0 20px 60px rgba(0,0,0,0.5);">';
-      modalHtml += '<h3 style="margin:0 0 16px 0;color:var(--fg);font-size:1.15rem;text-align:center;">ⓘ 下载须知</h3>';
-      modalHtml += '<p style="color:var(--text-dim);font-size:0.88rem;line-height:1.7;margin:0 0 20px 0;text-align:center;">';
-      modalHtml += '下载内容仅供<strong style="color:var(--primary-start);">个人学习交流</strong>使用<br>';
-      modalHtml += '请于<strong style="color:var(--primary-start);">24小时内删除</strong><br>';
-      modalHtml += '版权归原作者所有';
-      modalHtml += '</p>';
+      modalHtml += '<h3 style="margin:0 0 18px 0;color:var(--fg);font-size:1.15rem;text-align:center;">下载设置</h3>';
       // B-8: MP3 可选音质（与后端白名单 64/128/192/320 一致，默认 192）；MP4 无音质档位
       if (type !== 'mp4' && (!song.platform || song.platform === 'bilibili')) {
         modalHtml += '<div style="display:flex;align-items:center;gap:8px;margin:0 0 18px 0;justify-content:center;">';
@@ -1569,7 +1564,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
         modalHtml += '</select></div>';
       }
       modalHtml += '<div style="display:flex;gap:10px;">';
-      modalHtml += '<button onclick="confirmDownload()" style="flex:1;padding:12px;background:linear-gradient(135deg,var(--primary-start),var(--primary-end));color:white;border:none;border-radius:8px;cursor:pointer;font-size:0.9rem;font-weight:600;">我已知晓，继续下载</button>';
+      modalHtml += '<button onclick="confirmDownload()" style="flex:1;padding:12px;background:linear-gradient(135deg,var(--primary-start),var(--primary-end));color:white;border:none;border-radius:8px;cursor:pointer;font-size:0.9rem;font-weight:600;">开始下载</button>';
       modalHtml += '<button onclick="cancelDownload()" style="flex:1;padding:12px;background:var(--input-bg);color:var(--text-dim);border:1px solid var(--border);border-radius:8px;cursor:pointer;font-size:0.9rem;">取消</button>';
       modalHtml += '</div></div></div>';
       document.body.insertAdjacentHTML('beforeend', modalHtml);
@@ -1580,7 +1575,7 @@ window.__APP_VERSION = "20260606-commercial-polish";
       // 先读音质再移除弹窗——下拉框在弹窗里，移除后就找不到了
       var qsel = document.getElementById('dlQualitySelect');
       var quality = qsel ? qsel.value : undefined;
-      var modal = document.getElementById('downloadDisclaimerModal');
+      var modal = document.getElementById('downloadSettingsModal');
       if (modal) modal.remove();
       var pending = window.__pendingDownload;
       if (pending) {
@@ -1589,14 +1584,13 @@ window.__APP_VERSION = "20260606-commercial-polish";
       }
     };
     window.cancelDownload = function() {
-      var modal = document.getElementById('downloadDisclaimerModal');
+      var modal = document.getElementById('downloadSettingsModal');
       if (modal) modal.remove();
       window.__pendingDownload = null;
     };
     // ===== 涓嬭浇鍔熻兘锛堟寕杞藉埌window锛屼緵onclick鍐呰仈HTML璋冪敤锛?=====
     window.downloadSong = function(song, type) {
-      // 鏄剧ず涓嬭浇鍏嶈矗澹版槑寮圭獥
-      showDownloadDisclaimer(song, type);
+      showDownloadSettings(song, type);
     };
     // 瀹為檯涓嬭浇閫昏緫锛堜粠downloadSong鎷嗗垎鍑烘潵锛?
     function _doDownload(song, type, quality) {
@@ -1748,8 +1742,8 @@ window.__APP_VERSION = "20260606-commercial-polish";
       var title = (song.title || 'video').replace(/[^a-zA-Z0-9\u4e00-\u9fff _-]/g, '').substring(0, 40);
       var filename = title + '.' + ext;
       var fileUrl = API + '/download/file?task_id=' + encodeURIComponent(taskId);
-      if (_isMobileUA()) { _mobileDirectDownload(fileUrl, song); return; }
       if (fileToken) fileUrl += '&file_token=' + encodeURIComponent(fileToken);
+      if (_isMobileUA()) { _mobileDirectDownload(fileUrl, song); return; }
       
       // 鐢?<a> 鏍囩鐩存帴涓嬭浇锛岄伩鍏?XHR blob 鍦?Cloudflare 100绉掕秴鏃朵笅鏂紑杩炴帴
       var a = document.createElement('a');

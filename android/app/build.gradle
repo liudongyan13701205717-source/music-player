@@ -17,8 +17,8 @@ android {
         applicationId 'com.musicaggregator.app'
         minSdk 26          // ≥Chaquopy要求的24；26起可直接用adaptive icon，无需PNG
         targetSdk 34
-        versionCode 5
-        versionName '2.0.3'
+        versionCode 6
+        versionName '2.0.4'
         ndk {
             abiFilters 'arm64-v8a', 'x86_64'
         }
@@ -62,6 +62,8 @@ chaquopy {
             install 'flask'
             install 'requests'
             install 'bcrypt'
+            install 'yt-dlp'
+            install 'mutagen'
         }
     }
 }

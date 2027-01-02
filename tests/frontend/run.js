@@ -675,20 +675,21 @@ async function testDownloadQuality() {
     const origOpen = XMLHttpRequest.prototype.open;
     XMLHttpRequest.prototype.open = function(m, u) { reqs.push(String(u)); return origOpen.apply(this, arguments); };
     const song = { id: 'bilibili_BV1qzQ001', _bvid: 'BV1qzQ001', title: '测试歌', artist: '测试歌手' };
-    // MP3 弹窗：应有音质选择
+    // MP3 下载设置：应有音质选择，且不再显示冗余免责声明
     window.downloadSong(song, 'mp3'); await wait(100);
     const sel = document.getElementById('dlQualitySelect');
     out.mp3HasQuality = !!sel;
     out.mp3Options = sel ? [...sel.options].map(o => o.value) : [];
     out.mp3Default = sel ? sel.value : null;
+    out.noLegalBlurb = !/有权下载|内容授权|免责声明/.test(document.getElementById('downloadSettingsModal').textContent);
     if (sel) sel.value = '320';
     window.confirmDownload(); await wait(600);
     out.mp3Url = reqs.pop() || '';
-    // MP4 弹窗：不应出现音质选择（视频无音质档位）
+    // MP4 下载设置：不应出现音质选择（视频无音质档位）
     window.downloadSong(song, 'mp4'); await wait(100);
     out.mp4HasQuality = !!document.getElementById('dlQualitySelect');
     window.cancelDownload(); await wait(50);
-    out.modalGoneAfterCancel = !document.getElementById('downloadDisclaimerModal');
+    out.modalGoneAfterCancel = !document.getElementById('downloadSettingsModal');
     return out;
   })()`, DEV_INIT);
   if (!healthy(r) || !r.result) return;
@@ -697,6 +698,7 @@ async function testDownloadQuality() {
   want(s.mp3Options.join(',') === '128,192,320' || (s.mp3Options.length === 3 && ['128', '192', '320'].every(v => s.mp3Options.includes(v))),
        '音质选项为 64/128/192/320（与后端白名单一致）', s.mp3Options);
   want(s.mp3Default === '192', '默认音质 192k', s.mp3Default);
+  want(s.noLegalBlurb, '下载设置不再重复显示免责声明', s.noLegalBlurb);
   want(/[?&]quality=320(&|$)/.test(s.mp3Url), '选择的音质真的出现在下载请求里 (quality=320)', s.mp3Url);
   want(!s.mp4HasQuality, 'MP4 弹窗不显示音质选择', s.mp4HasQuality);
   want(s.modalGoneAfterCancel, '取消后弹窗关闭', s.modalGoneAfterCancel);
@@ -960,7 +962,7 @@ async function testSongMenu() {
     if (insItem) insItem.click();
     out.insertNextIsFn = typeof (window.UIv2 || {}).insertNext === 'function';
     await wait(50);
-    // 下载能力开关（打包版 /api/capabilities downloads:false → window.__downloadsEnabled=false）：
+    // 下载能力开关（/api/capabilities downloads:false → window.__downloadsEnabled=false）：
     // B站歌正常态两项都在；置 false 后重开菜单 → 两个下载项不渲染、info 保留；恢复 true 后回来
     document.body.click();                                   // 关闭菜单，从干净状态开始
     cards[1].querySelector('.song-menu-btn').click();

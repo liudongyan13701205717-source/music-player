@@ -657,15 +657,21 @@ def test_mp4_prepare_records_download(client, monkeypatch):
     assert r.status_code == 200, r.get_json()
     task_id = r.get_json()["task_id"]
     st = None
+    file_token = None
     for _ in range(200):
         s = client.get("/api/download/status?task_id=" + task_id, headers={"X-Device-Id": dev})
-        st = s.get_json().get("status")
+        status_data = s.get_json()
+        st = status_data.get("status")
+        file_token = status_data.get("file_token")
         if st in ("ready", "error"):
             break
         time.sleep(0.05)
-    assert st == "ready", st
+    assert st == "ready" and file_token, st
     f = client.get("/api/download/file?task_id=" + task_id, headers={"X-Device-Id": dev})
     assert f.status_code == 200
+    # 移动端 DownloadManager 不会携带 WebView 的设备头，文件 token 必须允许授权下载。
+    mobile_file = client.get("/api/download/file?task_id=%s&file_token=%s" % (task_id, file_token))
+    assert mobile_file.status_code == 200
     # 记录在文件端点被请求时写入（浏览器用 <a> 直接触发该端点，这是唯一可靠的成功点）
     from core.database import get_download_records
     recs = get_download_records(dev)

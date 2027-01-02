@@ -114,8 +114,7 @@
   // 菜单项按音源动态重建：B站（或无平台前缀）有 MP3+MP4，网易云/咪咕仅 MP3。
   var _menuSong = null;
   var _menuAnchor = null;
-  // 下载能力开关：app.v8.js 把 _downloadsEnabled 镜像到 window.__downloadsEnabled
-  // （打包版 /api/capabilities downloads:false → 不渲染任何下载菜单项）
+  // 下载能力开关：app.v8.js 把 _downloadsEnabled 镜像到 window.__downloadsEnabled。
   function downloadsEnabled() {
     return window.__downloadsEnabled !== false;
   }

@@ -552,21 +552,6 @@ img { display: block; }
 .queue-item .qbtn[data-queue-remove]:hover { color: #ef4444; }
 .queue-item .qbtn::after { content: ''; position: absolute; inset: -8px; }
 
-/* 免责声明 */
-.disclaimer {
-  margin-top: auto;
-  padding: 12px 0 4px;
-  flex-shrink: 0;
-}
-.disclaimer-text {
-  max-width: 1200px;
-  font-size: var(--fs-12);
-  color: var(--text-dim);
-  line-height: 1.7;
-  opacity: 0.8;
-}
-.disclaimer-text strong { color: var(--text-dim); font-weight: 600; }
-
 /* ============ 底部播放条 ============ */
 #playerBar {
   position: fixed;

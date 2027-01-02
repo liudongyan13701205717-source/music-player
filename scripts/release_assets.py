@@ -10,7 +10,7 @@ ASSETS = {
 
 
 def latest_url(name):
-    return f"https://github.com/liudongyan13701205717-source/music-player/releases/latest/download/{name}"
+    return f"https://github.com/Liu-Fisher/music-player/releases/latest/download/{name}"
 
 
 if __name__ == "__main__":

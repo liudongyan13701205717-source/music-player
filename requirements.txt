@@ -2,7 +2,8 @@ flask
 mutagen
 requests
 gunicorn
-# 说明：核心运行仅需以上三项。
+yt-dlp
+# yt-dlp 支持 B 站音视频下载；imageio-ffmpeg 用于桌面端音视频流合并。
 # 若启用音频指纹识别(core/recognition.py)，可能还需 faster-whisper / librosa 等额外依赖，
 # 该模块当前为懒加载/未接入，故未列入硬性依赖。
 imageio-ffmpeg>=0.6

@@ -5,7 +5,7 @@ import socket
 import threading
 import webbrowser
 
-# 客户端模式：隐藏下载能力（无ffmpeg/yt_dlp），并优先使用本地可写目录
+# 客户端模式：静态资源镜像到应用可写目录
 os.environ.setdefault("MUSIC_CLIENT_MODE", "1")
 
 from core import paths

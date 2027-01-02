@@ -20,9 +20,9 @@ def test_parse():
 
 
 def test_no_update_when_same(client, monkeypatch):
-    monkeypatch.setattr(rv, "_fetch_latest", lambda: {"tag": "v2.0.0", "url": "u", "notes": ""})
+    monkeypatch.setattr(rv, "_fetch_latest", lambda: {"tag": "v" + rv.CURRENT_VERSION, "url": "u", "notes": ""})
     d = client.get("/api/version/latest").get_json()
-    assert d["has_update"] is False and d["latest"] == "v2.0.0" and d["checked"] is True
+    assert d["has_update"] is False and d["latest"] == "v" + rv.CURRENT_VERSION and d["checked"] is True
 
 
 def test_update_when_newer(client, monkeypatch):

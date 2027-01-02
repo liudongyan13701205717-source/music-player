@@ -13,8 +13,8 @@ from routes.common import _check_rate_limit
 
 bp = Blueprint("version", __name__)
 
-CURRENT_VERSION = "2.0.3"          # 与 release tag 一致（不带 v）
-REPO = "liudongyan13701205717-source/music-player"
+CURRENT_VERSION = "2.0.4"          # 与 release tag 一致（不带 v）
+REPO = "Liu-Fisher/music-player"
 _API = f"https://api.github.com/repos/{REPO}/releases/latest"
 _PAGE = f"https://github.com/{REPO}/releases"
 _CACHE = {"ts": 0.0, "data": None}

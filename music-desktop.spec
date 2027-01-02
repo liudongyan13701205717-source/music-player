@@ -1,10 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
 # PyInstaller 打包配置：桌面客户端（onedir，稳定产出 dist/MusicAggregator/）
 #
-# v2.0.2 起：无控制台窗口（console=False），内置 yt-dlp + imageio-ffmpeg
-# （每个平台的 wheel 自带 ffmpeg 二进制），打包版也能下载 MP3/MP4。
+# 无控制台窗口（console=False）；完整收集 yt-dlp 的动态加载模块与 imageio-ffmpeg。
 import os
 import sys
+from PyInstaller.utils.hooks import collect_all
 
 block_cipher = None
 
@@ -27,12 +27,14 @@ try:
 except Exception:
     pass
 
+_ytdlp_datas, _ytdlp_binaries, _ytdlp_hiddenimports = collect_all('yt_dlp')
+
 a = Analysis(
     ['desktop_main.py'],
     pathex=[],
-    binaries=binaries,
-    datas=_datas,
-    hiddenimports=['yt_dlp', 'imageio_ffmpeg', 'mutagen', 'brotli', 'certifi'],
+    binaries=binaries + _ytdlp_binaries,
+    datas=_datas + _ytdlp_datas,
+    hiddenimports=['yt_dlp', 'imageio_ffmpeg', 'mutagen', 'brotli', 'certifi'] + _ytdlp_hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

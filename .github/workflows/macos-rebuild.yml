@@ -29,8 +29,9 @@ jobs:
         with:
           name: macos-arm64-rebuild
           path: dist/MusicAggregator-macos-arm64.zip
-      - name: Upload to v1.0.0 release
+      - name: Upload to latest release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload v1.0.0 dist/MusicAggregator-macos-arm64.zip --clobber --repo liudongyan13701205717-source/music-player
+          tag=$(gh release view --repo Liu-Fisher/music-player --json tagName -q .tagName)
+          gh release upload "$tag" dist/MusicAggregator-macos-arm64.zip --clobber --repo Liu-Fisher/music-player
